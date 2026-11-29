@@ -244,6 +244,14 @@ export function isPointInsideAnyCollider(
       return true;
     }
   }
+  for (const sp of map.streetProps ?? []) {
+    if (!sp.colliderHalf) continue;
+    const [hx, hy, hz] = sp.colliderHalf;
+    if (y >= sp.y + hy * 2 || y + PLAYER_HEIGHT_STAND <= sp.y) continue;
+    if (Math.abs(x - sp.x) < hx + radius && Math.abs(z - sp.z) < hz + radius) {
+      return true;
+    }
+  }
   return false;
 }
 
@@ -477,6 +485,32 @@ export function stepCharacterMovement(
       state.vx = resolved.vx;
       state.vz = resolved.vz;
     }
+
+    const streetProps = map.streetProps ?? [];
+    for (let i = 0; i < streetProps.length; i++) {
+      const prop = streetProps[i];
+      if (!prop.colliderHalf) continue;
+      const [hx, hy, hz] = prop.colliderHalf;
+      const resolved = resolveCircleVsBox(
+        resX,
+        resZ,
+        nextY,
+        PLAYER_RADIUS,
+        playerH,
+        prop.x,
+        prop.y,
+        prop.z,
+        hx * 2,
+        hy * 2,
+        hz * 2,
+        state.vx,
+        state.vz,
+      );
+      resX = resolved.x;
+      resZ = resolved.z;
+      state.vx = resolved.vx;
+      state.vz = resolved.vz;
+    }
   }
 
   // Clamp to playable arena boundary
@@ -636,6 +670,19 @@ export function createArenaPhysicsWorld(map: ArenaMapSpec): ArenaPhysicsWorld {
       material: defaultMat,
       shape: new CANNON.Box(new CANNON.Vec3(b.w * 0.5, b.h * 0.5, b.d * 0.5)),
       position: new CANNON.Vec3(b.x, b.y + b.h * 0.5, b.z),
+    });
+    world.addBody(body);
+  }
+
+  // Street props with colliders (parked vehicles, fuel pumps, bus shelters)
+  for (const sp of map.streetProps ?? []) {
+    if (!sp.colliderHalf) continue;
+    const [hx, hy, hz] = sp.colliderHalf;
+    const body = new CANNON.Body({
+      mass: 0,
+      material: defaultMat,
+      shape: new CANNON.Box(new CANNON.Vec3(hx, hy, hz)),
+      position: new CANNON.Vec3(sp.x, sp.y + hy, sp.z),
     });
     world.addBody(body);
   }

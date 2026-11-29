@@ -160,6 +160,32 @@ export function hasLineOfSight(
     }
   }
 
+  const streetProps = map.streetProps ?? [];
+  for (let i = 0; i < streetProps.length; i++) {
+    const sp = streetProps[i];
+    if (!sp.colliderHalf) continue;
+    const [hx, hy, hz] = sp.colliderHalf;
+    if (
+      rayIntersectsAabb(
+        from[0],
+        from[1],
+        from[2],
+        dx,
+        dy,
+        dz,
+        maxCheck,
+        sp.x - hx,
+        sp.y,
+        sp.z - hz,
+        sp.x + hx,
+        sp.y + hy * 2,
+        sp.z + hz,
+      )
+    ) {
+      return false;
+    }
+  }
+
   return true;
 }
 
@@ -174,6 +200,16 @@ function isInsideBoxXZ(x: number, z: number, map: ArenaMapSpec, pad = 0.9): bool
       z >= b.z - b.d * 0.5 - pad &&
       z <= b.z + b.d * 0.5 + pad
     ) {
+      return true;
+    }
+  }
+  const streetProps = map.streetProps ?? [];
+  for (let i = 0; i < streetProps.length; i++) {
+    const sp = streetProps[i];
+    if (!sp.colliderHalf) continue;
+    const [hx, hy, hz] = sp.colliderHalf;
+    if (hy * 2 < 0.8) continue;
+    if (x >= sp.x - hx - pad && x <= sp.x + hx + pad && z >= sp.z - hz - pad && z <= sp.z + hz + pad) {
       return true;
     }
   }
@@ -257,6 +293,30 @@ function probeBoxAhead(
         pz <= b.z + b.d * 0.5 + 0.65
       ) {
         return b;
+      }
+    }
+    const streetProps = map.streetProps ?? [];
+    for (let i = 0; i < streetProps.length; i++) {
+      const sp = streetProps[i];
+      if (!sp.colliderHalf) continue;
+      const [hx, hy, hz] = sp.colliderHalf;
+      if (y >= sp.y + hy * 2 - 0.35 || y + 1.8 <= sp.y) continue;
+      if (
+        px >= sp.x - hx - 0.65 &&
+        px <= sp.x + hx + 0.65 &&
+        pz >= sp.z - hz - 0.65 &&
+        pz <= sp.z + hz + 0.65
+      ) {
+        return {
+          id: sp.id,
+          x: sp.x,
+          y: sp.y,
+          z: sp.z,
+          w: hx * 2,
+          h: hy * 2,
+          d: hz * 2,
+          kind: 'cover',
+        };
       }
     }
   }

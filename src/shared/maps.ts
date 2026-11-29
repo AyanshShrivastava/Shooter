@@ -1,5 +1,8 @@
 import { MapId } from './types';
 
+export type BuildingFacadeKind = 'storefront' | 'suburban' | 'diner' | 'industrial' | 'brick';
+export type BuildingRoofStyle = 'flat' | 'gable-x' | 'gable-z' | 'hip' | 'canopy' | 'hvac';
+
 export interface MapBox {
   id: string;
   x: number;
@@ -10,6 +13,47 @@ export interface MapBox {
   d: number; // Z depth
   kind: 'floor' | 'cover' | 'tower' | 'bridge' | 'wall' | 'core';
   color?: string;
+  facade?: BuildingFacadeKind;
+  roofStyle?: BuildingRoofStyle;
+}
+
+export interface MapRoadRect {
+  id: string;
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  dir: 'x' | 'z' | 'intersection' | 'pad';
+  sidewalks?: boolean;
+  crosswalks?: Array<'n' | 's' | 'e' | 'w'>;
+}
+
+export type StreetPropKind =
+  | 'sedan'
+  | 'pickup'
+  | 'van'
+  | 'cruiser'
+  | 'streetlamp'
+  | 'traffic-light'
+  | 'hydrant'
+  | 'gas-pump'
+  | 'bus-shelter'
+  | 'mailbox'
+  | 'trash-bin'
+  | 'billboard'
+  | 'fence'
+  | 'fuel-totem';
+
+export interface MapStreetProp {
+  id: string;
+  kind: StreetPropKind;
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  color?: string;
+  scale?: number;
+  colliderHalf?: [number, number, number];
 }
 
 export interface MapRamp {
@@ -97,6 +141,8 @@ export interface ArenaMapSpec {
   jumpPads: MapJumpPad[];
   glbProps: MapGlbProp[];
   crates: MapDynamicCrate[];
+  roads?: MapRoadRect[];
+  streetProps?: MapStreetProp[];
   spawnPoints: MapSpawnPoint[];
   flyoverCenter: [number, number, number];
   flyoverRadius: number;
@@ -104,6 +150,323 @@ export interface ArenaMapSpec {
 }
 
 export const ARENA_MAPS: Record<MapId, ArenaMapSpec> = {
+  'tilted-boulevard': {
+    id: 'tilted-boulevard',
+    name: 'Metro Boulevard',
+    subtitle: 'Downtown Crosswalk District',
+    biome: 'City Streets & Skyscrapers',
+    description:
+      'Multi-lane asphalt intersection with zebra crosswalks, sidewalks, parked sedans and vans, storefront awnings, clocktower rooftops, and neon city skyline.',
+    halfExtent: 42,
+    skyTopColor: '#1d4ed8',
+    skyHorizonColor: '#93c5fd',
+    fogColor: '#64748b',
+    fogDensity: 0.0042,
+    sunColor: '#fff3db',
+    sunIntensity: 2.55,
+    hemiSkyColor: '#bae6fd',
+    hemiGroundColor: '#334155',
+    accentColor: '#F59E0B',
+    groundTint: '#64748b',
+    structureTint: '#475569',
+    trimTint: '#f59e0b',
+    roads: [
+      { id: 'tb-int', x: 0, z: 0, w: 13.5, d: 13.5, dir: 'intersection', crosswalks: ['n', 's', 'e', 'w'] },
+      { id: 'tb-ave-n', x: 0, z: -24.25, w: 12.2, d: 35, dir: 'z', sidewalks: true },
+      { id: 'tb-ave-s', x: 0, z: 24.25, w: 12.2, d: 35, dir: 'z', sidewalks: true },
+      { id: 'tb-st-w', x: -24.25, z: 0, w: 35, d: 12.2, dir: 'x', sidewalks: true },
+      { id: 'tb-st-e', x: 24.25, z: 0, w: 35, d: 12.2, dir: 'x', sidewalks: true },
+    ],
+    boxes: [
+      // NW Quadrant: Clocktower & Cafe Corner
+      { id: 'metro-clocktower', x: -25, y: 0, z: -24, w: 11, h: 11.4, d: 11, kind: 'tower', color: '#8c4a3c', facade: 'brick', roofStyle: 'hip' },
+      { id: 'metro-cafe-deck', x: -16, y: 0, z: -15.5, w: 7, h: 3.4, d: 7, kind: 'bridge', color: '#b45309', facade: 'storefront', roofStyle: 'flat' },
+      // NE Quadrant: Corner Department Store & Terrace
+      { id: 'metro-dept-store', x: 25, y: 0, z: -24, w: 13, h: 7.4, d: 12, kind: 'tower', color: '#475569', facade: 'storefront', roofStyle: 'hvac' },
+      { id: 'metro-dept-terrace', x: 16, y: 0, z: -15.5, w: 6.8, h: 3.4, d: 7, kind: 'bridge', color: '#64748b', facade: 'storefront', roofStyle: 'flat' },
+      // SW Quadrant: Brick Apartments & Corner Arcade
+      { id: 'metro-apts-sw', x: -25, y: 0, z: 24, w: 13, h: 8.2, d: 11, kind: 'tower', color: '#7c3f34', facade: 'brick', roofStyle: 'hvac' },
+      { id: 'metro-arcade-sw', x: -16, y: 0, z: 15.5, w: 7, h: 3.2, d: 6.5, kind: 'bridge', color: '#334155', facade: 'storefront', roofStyle: 'flat' },
+      // SE Quadrant: Tech Showroom & Curb Kiosk
+      { id: 'metro-showroom-se', x: 25, y: 0, z: 24, w: 12, h: 7.0, d: 12, kind: 'tower', color: '#1e293b', facade: 'storefront', roofStyle: 'hvac' },
+      { id: 'metro-plaza-kiosk', x: 14.5, y: 0, z: 14.5, w: 4.6, h: 2.6, d: 4.6, kind: 'cover', color: '#0284c7', facade: 'storefront', roofStyle: 'flat' },
+      // Curb planter cover boxes at crosswalk corners
+      { id: 'tb-planter-nw', x: -10.5, y: 0, z: -10.5, w: 2.6, h: 1.25, d: 2.6, kind: 'cover', color: '#64748b' },
+      { id: 'tb-planter-se', x: 10.5, y: 0, z: 10.5, w: 2.6, h: 1.25, d: 2.6, kind: 'cover', color: '#64748b' },
+    ],
+    ramps: [
+      { id: 'tb-ramp-nw', x: -23.5, z: -15.5, w: 7.5, d: 3.8, yLow: 0, yHigh: 3.4, riseDir: '+x' },
+      { id: 'tb-ramp-ne', x: 16, z: -23.5, w: 3.8, d: 7.5, yLow: 0, yHigh: 3.4, riseDir: '+z' },
+      { id: 'tb-ramp-sw', x: -16, z: 23.2, w: 3.8, d: 7.5, yLow: 0, yHigh: 3.2, riseDir: '-z' },
+      { id: 'tb-ramp-se', x: 15.5, z: 24, w: 7.5, d: 3.8, yLow: 0, yHigh: 3.2, riseDir: '+x' },
+    ],
+    jumpPads: [
+      { id: 'tb-pad-n', x: 0, y: 0, z: -11, radius: 1.55, boostY: 14.2, boostHoriz: [0, -3.5] },
+      { id: 'tb-pad-s', x: 0, y: 0, z: 11, radius: 1.55, boostY: 14.2, boostHoriz: [0, 3.5] },
+      { id: 'tb-pad-w', x: -11, y: 0, z: 0, radius: 1.55, boostY: 14.2, boostHoriz: [-3.5, 0] },
+      { id: 'tb-pad-e', x: 11, y: 0, z: 0, radius: 1.55, boostY: 14.2, boostHoriz: [3.5, 0] },
+    ],
+    streetProps: [
+      // Parked Cars & Vans along Avenue Lanes (axis-aligned for accurate collision)
+      { id: 'tb-car-n1', kind: 'sedan', x: -3.3, y: 0, z: -18.5, rotY: 0, color: '#ef4444', colliderHalf: [1.05, 0.78, 2.2] },
+      { id: 'tb-van-n2', kind: 'van', x: 3.4, y: 0, z: -28.5, rotY: Math.PI, color: '#e2e8f0', colliderHalf: [1.15, 1.05, 2.55] },
+      { id: 'tb-cruiser-s1', kind: 'cruiser', x: 3.3, y: 0, z: 17.5, rotY: Math.PI, color: '#1e3a8a', colliderHalf: [1.05, 0.84, 2.2] },
+      { id: 'tb-pickup-s2', kind: 'pickup', x: -3.4, y: 0, z: 28.5, rotY: 0, color: '#0284c7', colliderHalf: [1.1, 0.88, 2.4] },
+      { id: 'tb-sedan-w1', kind: 'sedan', x: -19.5, y: 0, z: 3.3, rotY: Math.PI / 2, color: '#f59e0b', colliderHalf: [2.2, 0.78, 1.05] },
+      { id: 'tb-van-e1', kind: 'van', x: 20.5, y: 0, z: -3.3, rotY: -Math.PI / 2, color: '#0ea5e9', colliderHalf: [2.55, 1.05, 1.15] },
+      // Intersection Traffic Lights
+      { id: 'tb-sig-nw', kind: 'traffic-light', x: -7.4, y: 0.1, z: -7.4, rotY: 0, colliderHalf: [0.32, 2.4, 0.32] },
+      { id: 'tb-sig-se', kind: 'traffic-light', x: 7.4, y: 0.1, z: 7.4, rotY: Math.PI, colliderHalf: [0.32, 2.4, 0.32] },
+      // Sidewalk Streetlamps
+      { id: 'tb-lamp-1', kind: 'streetlamp', x: -7.3, y: 0.1, z: -22, rotY: 0 },
+      { id: 'tb-lamp-2', kind: 'streetlamp', x: 7.3, y: 0.1, z: -22, rotY: Math.PI },
+      { id: 'tb-lamp-3', kind: 'streetlamp', x: -7.3, y: 0.1, z: 22, rotY: 0 },
+      { id: 'tb-lamp-4', kind: 'streetlamp', x: 7.3, y: 0.1, z: 22, rotY: Math.PI },
+      { id: 'tb-lamp-5', kind: 'streetlamp', x: -22, y: 0.1, z: -7.3, rotY: Math.PI / 2 },
+      { id: 'tb-lamp-6', kind: 'streetlamp', x: 22, y: 0.1, z: 7.3, rotY: -Math.PI / 2 },
+      // Bus Shelter, Hydrants & Trash Bins
+      { id: 'tb-bus-e', kind: 'bus-shelter', x: 16.5, y: 0.1, z: 7.6, rotY: Math.PI, colliderHalf: [1.85, 1.3, 0.75] },
+      { id: 'tb-hydrant-1', kind: 'hydrant', x: -7.2, y: 0.1, z: 12.5, rotY: 0 },
+      { id: 'tb-hydrant-2', kind: 'hydrant', x: 7.2, y: 0.1, z: -12.5, rotY: 0 },
+      { id: 'tb-bin-1', kind: 'trash-bin', x: -11.5, y: 0.1, z: 7.2, rotY: 0 },
+      { id: 'tb-bin-2', kind: 'trash-bin', x: 11.5, y: 0.1, z: -7.2, rotY: 0 },
+      { id: 'tb-billboard-1', kind: 'billboard', x: 15, y: 0, z: -34, rotY: 0.25, color: '#06b6d4', colliderHalf: [2.2, 2.0, 0.5] },
+    ],
+    glbProps: [
+      { id: 'tb-barr-1', model: 'barrier', x: -14, y: 0, z: -3.2, rotY: Math.PI / 2, scale: 1.55, colliderHalf: [0.5, 0.85, 1.2] },
+      { id: 'tb-barr-2', model: 'barrier', x: 14, y: 0, z: 3.2, rotY: Math.PI / 2, scale: 1.55, colliderHalf: [0.5, 0.85, 1.2] },
+      { id: 'tb-bench-1', model: 'bench', x: -9.5, y: 0.1, z: -16, rotY: Math.PI / 2, scale: 1.25, colliderHalf: [0.35, 0.55, 0.75] },
+      { id: 'tb-bench-2', model: 'bench', x: 9.5, y: 0.1, z: 16, rotY: -Math.PI / 2, scale: 1.25, colliderHalf: [0.35, 0.55, 0.75] },
+      { id: 'tb-ammo-1', model: 'ammo_box', x: -16, y: 3.4, z: -15.5, rotY: 0, scale: 3.6 },
+      { id: 'tb-ammo-2', model: 'ammo_box', x: 16, y: 3.4, z: -15.5, rotY: Math.PI, scale: 3.6 },
+      { id: 'tb-relic', model: 'helmet', x: 0, y: 1.75, z: 0, rotY: 0, scale: 0.95 },
+    ],
+    crates: [
+      { id: 'tbc-1', x: -11, y: 0.65, z: -22, size: 1.2, mass: 16, kind: 'crate' },
+      { id: 'tbc-2', x: 11, y: 0.65, z: 22, size: 1.2, mass: 16, kind: 'crate' },
+      { id: 'tbb-3', x: -16, y: 3.8, z: 15.5, size: 1.1, mass: 14, kind: 'barrel' },
+      { id: 'tbb-4', x: 25, y: 0.65, z: 13, size: 1.1, mass: 14, kind: 'barrel' },
+    ],
+    spawnPoints: [
+      { x: 0, y: 0, z: 36, yaw: 0 },
+      { x: 0, y: 0, z: -36, yaw: Math.PI },
+      { x: -36, y: 0, z: 0, yaw: -Math.PI / 2 },
+      { x: 36, y: 0, z: 0, yaw: Math.PI / 2 },
+      { x: -11, y: 0, z: 29, yaw: -0.35 },
+      { x: 11, y: 0, z: -29, yaw: Math.PI - 0.35 },
+    ],
+    flyoverCenter: [0, 3.2, 0],
+    flyoverRadius: 38,
+    flyoverHeight: 16,
+  },
+
+  'pleasant-suburbs': {
+    id: 'pleasant-suburbs',
+    name: 'Oakridge Suburbs',
+    subtitle: 'Suburban Houses & Cul-de-Sac',
+    biome: 'Residential Neighborhood',
+    description:
+      'Sunlit suburban streets lined with two-story gabled houses, front porches, driveways, parked sedans and pickups, picket fences, and neighborhood oak trees.',
+    halfExtent: 42,
+    skyTopColor: '#1e40af',
+    skyHorizonColor: '#93c5fd',
+    fogColor: '#7dd3fc',
+    fogDensity: 0.0038,
+    sunColor: '#fffbeb',
+    sunIntensity: 2.55,
+    hemiSkyColor: '#bae6fd',
+    hemiGroundColor: '#365314',
+    accentColor: '#10B981',
+    groundTint: '#4d7c0f',
+    structureTint: '#e2e8f0',
+    trimTint: '#10b981',
+    roads: [
+      { id: 'ps-int', x: 0, z: 0, w: 12.2, d: 12.2, dir: 'intersection', crosswalks: ['n', 's', 'e', 'w'] },
+      { id: 'ps-rd-w', x: -24, z: 0, w: 36, d: 10.5, dir: 'x', sidewalks: true },
+      { id: 'ps-rd-e', x: 24, z: 0, w: 36, d: 10.5, dir: 'x', sidewalks: true },
+      { id: 'ps-rd-n', x: 0, z: -24, w: 10.5, d: 36, dir: 'z', sidewalks: true },
+      { id: 'ps-rd-s', x: 0, z: 24, w: 10.5, d: 36, dir: 'z', sidewalks: true },
+      // Driveways connecting streets to the 4 houses
+      { id: 'ps-drive-nw', x: -13.5, z: -12, w: 5, d: 14, dir: 'pad' },
+      { id: 'ps-drive-ne', x: 13.5, z: -12, w: 5, d: 14, dir: 'pad' },
+      { id: 'ps-drive-sw', x: -13.5, z: 12, w: 5, d: 14, dir: 'pad' },
+      { id: 'ps-drive-se', x: 13.5, z: 12, w: 5, d: 14, dir: 'pad' },
+    ],
+    boxes: [
+      // NW Blue Colonial House & Porch
+      { id: 'house-nw', x: -24, y: 0, z: -23, w: 12, h: 5.4, d: 10, kind: 'tower', color: '#3b82f6', facade: 'suburban', roofStyle: 'gable-x' },
+      { id: 'porch-nw', x: -24, y: 0, z: -16, w: 11, h: 1.1, d: 4.0, kind: 'bridge', color: '#e2e8f0' },
+      // NE Brick Craftsman House & Porch
+      { id: 'house-ne', x: 24, y: 0, z: -23, w: 12, h: 5.4, d: 10, kind: 'tower', color: '#b91c1c', facade: 'suburban', roofStyle: 'gable-z' },
+      { id: 'porch-ne', x: 24, y: 0, z: -16, w: 11, h: 1.1, d: 4.0, kind: 'bridge', color: '#f1f5f9' },
+      // SW Sage Ranch House & Porch
+      { id: 'house-sw', x: -24, y: 0, z: 23, w: 12, h: 5.0, d: 10, kind: 'tower', color: '#15803d', facade: 'suburban', roofStyle: 'gable-x' },
+      { id: 'porch-sw', x: -24, y: 0, z: 16, w: 11, h: 1.1, d: 4.0, kind: 'bridge', color: '#e2e8f0' },
+      // SE Ochre Gables House & Porch
+      { id: 'house-se', x: 24, y: 0, z: 23, w: 12, h: 5.6, d: 10, kind: 'tower', color: '#d97706', facade: 'suburban', roofStyle: 'hip' },
+      { id: 'porch-se', x: 24, y: 0, z: 16, w: 11, h: 1.1, d: 4.0, kind: 'bridge', color: '#f8fafc' },
+      // Front Yard Stone Low Walls for peek cover
+      { id: 'yard-wall-nw', x: -25, y: 0, z: -9.5, w: 8, h: 1.35, d: 1.3, kind: 'cover', color: '#94a3b8' },
+      { id: 'yard-wall-se', x: 25, y: 0, z: 9.5, w: 8, h: 1.35, d: 1.3, kind: 'cover', color: '#94a3b8' },
+    ],
+    ramps: [
+      { id: 'ps-step-nw', x: -24, z: -12.5, w: 4.4, d: 3.0, yLow: 0, yHigh: 1.1, riseDir: '-z' },
+      { id: 'ps-step-ne', x: 24, z: -12.5, w: 4.4, d: 3.0, yLow: 0, yHigh: 1.1, riseDir: '-z' },
+      { id: 'ps-step-sw', x: -24, z: 12.5, w: 4.4, d: 3.0, yLow: 0, yHigh: 1.1, riseDir: '+z' },
+      { id: 'ps-step-se', x: 24, z: 12.5, w: 4.4, d: 3.0, yLow: 0, yHigh: 1.1, riseDir: '+z' },
+    ],
+    jumpPads: [
+      { id: 'ps-pad-nw', x: -16, y: 0, z: -23, radius: 1.5, boostY: 13.5, boostHoriz: [-4, 0] },
+      { id: 'ps-pad-ne', x: 16, y: 0, z: -23, radius: 1.5, boostY: 13.5, boostHoriz: [4, 0] },
+      { id: 'ps-pad-sw', x: -16, y: 0, z: 23, radius: 1.5, boostY: 13.5, boostHoriz: [-4, 0] },
+      { id: 'ps-pad-se', x: 16, y: 0, z: 23, radius: 1.5, boostY: 13.5, boostHoriz: [4, 0] },
+    ],
+    streetProps: [
+      // Vehicles in Driveways & Street Curbs
+      { id: 'ps-sedan-nw', kind: 'sedan', x: -13.5, y: 0, z: -14, rotY: 0, color: '#3b82f6', colliderHalf: [1.05, 0.78, 2.2] },
+      { id: 'ps-pickup-ne', kind: 'pickup', x: 13.5, y: 0, z: -14, rotY: 0, color: '#dc2626', colliderHalf: [1.1, 0.88, 2.4] },
+      { id: 'ps-van-sw', kind: 'van', x: -13.5, y: 0, z: 14, rotY: Math.PI, color: '#10b981', colliderHalf: [1.15, 1.05, 2.55] },
+      { id: 'ps-sedan-se', kind: 'sedan', x: 13.5, y: 0, z: 14, rotY: Math.PI, color: '#f59e0b', colliderHalf: [1.05, 0.78, 2.2] },
+      { id: 'ps-cruiser-w', kind: 'cruiser', x: -24, y: 0, z: 2.8, rotY: Math.PI / 2, color: '#1e3a8a', colliderHalf: [2.2, 0.84, 1.05] },
+      { id: 'ps-sedan-e', kind: 'sedan', x: 24, y: 0, z: -2.8, rotY: -Math.PI / 2, color: '#e2e8f0', colliderHalf: [2.2, 0.78, 1.05] },
+      // Suburban Streetlamps, Mailboxes, Picket Fences & Hydrants
+      { id: 'ps-lamp-1', kind: 'streetlamp', x: -6.5, y: 0.1, z: -18, rotY: 0 },
+      { id: 'ps-lamp-2', kind: 'streetlamp', x: 6.5, y: 0.1, z: 18, rotY: Math.PI },
+      { id: 'ps-lamp-3', kind: 'streetlamp', x: -18, y: 0.1, z: 6.5, rotY: -Math.PI / 2 },
+      { id: 'ps-lamp-4', kind: 'streetlamp', x: 18, y: 0.1, z: -6.5, rotY: Math.PI / 2 },
+      { id: 'ps-mail-1', kind: 'mailbox', x: -10.5, y: 0.1, z: -7.2, rotY: 0 },
+      { id: 'ps-mail-2', kind: 'mailbox', x: 10.5, y: 0.1, z: -7.2, rotY: 0 },
+      { id: 'ps-mail-3', kind: 'mailbox', x: -10.5, y: 0.1, z: 7.2, rotY: Math.PI },
+      { id: 'ps-mail-4', kind: 'mailbox', x: 10.5, y: 0.1, z: 7.2, rotY: Math.PI },
+      { id: 'ps-fence-1', kind: 'fence', x: -19, y: 0, z: -9.5, rotY: 0, colliderHalf: [2.2, 0.65, 0.25] },
+      { id: 'ps-fence-2', kind: 'fence', x: 19, y: 0, z: -9.5, rotY: 0, colliderHalf: [2.2, 0.65, 0.25] },
+      { id: 'ps-fence-3', kind: 'fence', x: -19, y: 0, z: 9.5, rotY: 0, colliderHalf: [2.2, 0.65, 0.25] },
+      { id: 'ps-fence-4', kind: 'fence', x: 19, y: 0, z: 9.5, rotY: 0, colliderHalf: [2.2, 0.65, 0.25] },
+      { id: 'ps-hydrant-1', kind: 'hydrant', x: -6.8, y: 0.1, z: 8.5, rotY: 0 },
+    ],
+    glbProps: [
+      { id: 'ps-picnic-1', model: 'picnic_table', x: -33, y: 0, z: -16, rotY: 0.2, scale: 0.95, colliderHalf: [1.1, 0.45, 1.45] },
+      { id: 'ps-picnic-2', model: 'picnic_table', x: 33, y: 0, z: 16, rotY: -0.2, scale: 0.95, colliderHalf: [1.1, 0.45, 1.45] },
+      { id: 'ps-bench-1', model: 'bench', x: -24, y: 1.1, z: -15.5, rotY: 0, scale: 1.25, colliderHalf: [0.75, 0.55, 0.35] },
+      { id: 'ps-bench-2', model: 'bench', x: 24, y: 1.1, z: 15.5, rotY: Math.PI, scale: 1.25, colliderHalf: [0.75, 0.55, 0.35] },
+      { id: 'ps-ammo-1', model: 'ammo_box', x: 24, y: 1.1, z: -15.5, rotY: 0, scale: 3.6 },
+      { id: 'ps-ammo-2', model: 'ammo_box', x: -24, y: 1.1, z: 15.5, rotY: Math.PI, scale: 3.6 },
+      { id: 'ps-relic', model: 'helmet', x: 0, y: 1.75, z: 0, rotY: 0, scale: 0.95 },
+    ],
+    crates: [
+      { id: 'psc-1', x: -9, y: 0.65, z: -20, size: 1.2, mass: 16, kind: 'crate' },
+      { id: 'psc-2', x: 9, y: 0.65, z: 20, size: 1.2, mass: 16, kind: 'crate' },
+      { id: 'psb-3', x: -32, y: 0.65, z: 14, size: 1.05, mass: 13, kind: 'barrel' },
+      { id: 'psb-4', x: 32, y: 0.65, z: -14, size: 1.05, mass: 13, kind: 'barrel' },
+    ],
+    spawnPoints: [
+      { x: 0, y: 0, z: 36, yaw: 0 },
+      { x: 0, y: 0, z: -36, yaw: Math.PI },
+      { x: -36, y: 0, z: 0, yaw: -Math.PI / 2 },
+      { x: 36, y: 0, z: 0, yaw: Math.PI / 2 },
+      { x: -11, y: 0, z: 8, yaw: -0.5 },
+      { x: 11, y: 0, z: -8, yaw: Math.PI - 0.5 },
+    ],
+    flyoverCenter: [0, 3.0, 0],
+    flyoverRadius: 38,
+    flyoverHeight: 16,
+  },
+
+  'dusty-highway': {
+    id: 'dusty-highway',
+    name: 'Mirage Route 66',
+    subtitle: 'Desert Highway, Gas Station & Diner',
+    biome: 'Canyon Road & Fuel Stop',
+    description:
+      'Sun-baked desert highway running past a canopy gas station with fuel pumps, a chrome roadside diner, mechanic auto bay, pickups, and redrock canyon mesas.',
+    halfExtent: 44,
+    skyTopColor: '#0369a1',
+    skyHorizonColor: '#fdba74',
+    fogColor: '#d97706',
+    fogDensity: 0.004,
+    sunColor: '#ffe4b5',
+    sunIntensity: 2.65,
+    hemiSkyColor: '#bae6fd',
+    hemiGroundColor: '#78350f',
+    accentColor: '#EF4444',
+    groundTint: '#c27a46',
+    structureTint: '#dc2626',
+    trimTint: '#f59e0b',
+    roads: [
+      { id: 'dh-hwy', x: 0, z: 0, w: 88, d: 13.2, dir: 'x', sidewalks: false },
+      { id: 'dh-gas-pad', x: -12, z: -19, w: 28, d: 24, dir: 'pad' },
+      { id: 'dh-diner-pad', x: 12, z: 18, w: 26, d: 22, dir: 'pad' },
+    ],
+    boxes: [
+      // Elevated Gas Station Canopy Roof (players walk freely beneath y=4.2)
+      { id: 'gas-canopy', x: -10, y: 4.2, z: -15, w: 16, h: 1.0, d: 8.5, kind: 'bridge', color: '#dc2626', roofStyle: 'canopy' },
+      // Gas Station Convenience Store
+      { id: 'gas-mart', x: -12, y: 0, z: -27, w: 15, h: 4.8, d: 8, kind: 'tower', color: '#f1f5f9', facade: 'storefront', roofStyle: 'flat' },
+      // Chrome Route 66 Diner & Rooftop Deck
+      { id: 'route-diner', x: 12, y: 0, z: 22, w: 16, h: 4.6, d: 9, kind: 'tower', color: '#b91c1c', facade: 'diner', roofStyle: 'hvac' },
+      // Mechanic Auto Bay
+      { id: 'auto-bay', x: -22, y: 0, z: 21, w: 11, h: 5.2, d: 10, kind: 'tower', color: '#b45309', facade: 'industrial', roofStyle: 'gable-x' },
+      // Desert Rest Stop Overlook Canopy
+      { id: 'desert-lookout', x: 24, y: 0, z: -20, w: 9, h: 3.4, d: 7, kind: 'bridge', color: '#78350f', roofStyle: 'flat' },
+      // Highway Jersey Concrete Dividers
+      { id: 'hwy-jersey-1', x: -10, y: 0, z: 0, w: 6.5, h: 1.25, d: 1.1, kind: 'cover', color: '#94a3b8' },
+      { id: 'hwy-jersey-2', x: 10, y: 0, z: 0, w: 6.5, h: 1.25, d: 1.1, kind: 'cover', color: '#94a3b8' },
+    ],
+    ramps: [
+      { id: 'dh-ramp-diner', x: 2.2, z: 22, w: 6.5, d: 3.8, yLow: 0, yHigh: 4.6, riseDir: '+x' },
+      { id: 'dh-ramp-lookout', x: 16.5, z: -20, w: 6.8, d: 3.8, yLow: 0, yHigh: 3.4, riseDir: '+x' },
+    ],
+    jumpPads: [
+      { id: 'dh-pad-gas', x: -20, y: 0, z: -15, radius: 1.6, boostY: 14.5, boostHoriz: [4.5, 0] },
+      { id: 'dh-pad-auto', x: -14, y: 0, z: 21, radius: 1.6, boostY: 14.2, boostHoriz: [-4, 0] },
+      { id: 'dh-pad-hwy', x: 0, y: 0, z: 6.5, radius: 1.6, boostY: 13.5, boostHoriz: [0, 4] },
+    ],
+    streetProps: [
+      // Gas Station Fuel Pumps under Canopy
+      { id: 'dh-pump-1', kind: 'gas-pump', x: -13.5, y: 0, z: -15, rotY: 0, colliderHalf: [0.65, 1.2, 0.55] },
+      { id: 'dh-pump-2', kind: 'gas-pump', x: -6.5, y: 0, z: -15, rotY: 0, colliderHalf: [0.65, 1.2, 0.55] },
+      { id: 'dh-totem', kind: 'fuel-totem', x: -24, y: 0, z: -9.5, rotY: 0.25, colliderHalf: [0.85, 3.2, 0.55] },
+      // Highway Vehicles
+      { id: 'dh-pickup-1', kind: 'pickup', x: -21, y: 0, z: -3.2, rotY: Math.PI / 2, color: '#ea580c', colliderHalf: [2.4, 0.88, 1.1] },
+      { id: 'dh-van-1', kind: 'van', x: 18, y: 0, z: 3.2, rotY: -Math.PI / 2, color: '#f8fafc', colliderHalf: [2.55, 1.05, 1.15] },
+      { id: 'dh-cruiser-1', kind: 'cruiser', x: 26, y: 0, z: 12, rotY: -0.3, color: '#1e3a8a', colliderHalf: [1.1, 0.84, 2.2] },
+      { id: 'dh-sedan-1', kind: 'sedan', x: -14, y: 0, z: 14, rotY: 0, color: '#ef4444', colliderHalf: [1.05, 0.78, 2.2] },
+      // Highway Streetlamps & Roadside Billboards
+      { id: 'dh-lamp-1', kind: 'streetlamp', x: -28, y: 0, z: -7.5, rotY: Math.PI / 2 },
+      { id: 'dh-lamp-2', kind: 'streetlamp', x: 4, y: 0, z: -7.5, rotY: Math.PI / 2 },
+      { id: 'dh-lamp-3', kind: 'streetlamp', x: 28, y: 0, z: 7.5, rotY: -Math.PI / 2 },
+      { id: 'dh-lamp-4', kind: 'streetlamp', x: -4, y: 0, z: 7.5, rotY: -Math.PI / 2 },
+      { id: 'dh-billboard-1', kind: 'billboard', x: 18, y: 0, z: -10.5, rotY: -0.35, color: '#ef4444', colliderHalf: [2.2, 2.0, 0.5] },
+      { id: 'dh-billboard-2', kind: 'billboard', x: -30, y: 0, z: 11, rotY: 0.4, color: '#f59e0b', colliderHalf: [2.2, 2.0, 0.5] },
+    ],
+    glbProps: [
+      { id: 'dh-cont-1', model: 'container', x: -32, y: 0, z: 22, rotY: 0.15, scale: 2.7, colliderHalf: [0.9, 0.65, 0.9] },
+      { id: 'dh-rock-1', model: 'rock', x: 34, y: 0, z: -26, rotY: 0.6, scale: 17, colliderHalf: [1.5, 0.85, 1.3] },
+      { id: 'dh-rock-2', model: 'rock', x: -34, y: 0, z: -28, rotY: -1.2, scale: 16, colliderHalf: [1.4, 0.8, 1.3] },
+      { id: 'dh-picnic-1', model: 'picnic_table', x: 24, y: 0, z: 21, rotY: 0.1, scale: 0.95, colliderHalf: [1.1, 0.45, 1.45] },
+      { id: 'dh-ammo-1', model: 'ammo_box', x: 24, y: 3.4, z: -20, rotY: 0, scale: 3.6 },
+      { id: 'dh-ammo-2', model: 'ammo_box', x: 12, y: 4.6, z: 22, rotY: Math.PI, scale: 3.6 },
+      { id: 'dh-relic', model: 'helmet', x: 0, y: 1.75, z: 0, rotY: 0, scale: 0.95 },
+    ],
+    crates: [
+      { id: 'dhc-1', x: -2, y: 0.65, z: -15, size: 1.2, mass: 16, kind: 'crate' },
+      { id: 'dhc-2', x: 2, y: 0.65, z: 14, size: 1.2, mass: 16, kind: 'crate' },
+      { id: 'dhb-3', x: -16, y: 0.65, z: 18, size: 1.1, mass: 14, kind: 'barrel' },
+      { id: 'dhb-4', x: 24, y: 4.0, z: -20, size: 1.1, mass: 14, kind: 'barrel' },
+    ],
+    spawnPoints: [
+      { x: -38, y: 0, z: 0, yaw: -Math.PI / 2 },
+      { x: 38, y: 0, z: 0, yaw: Math.PI / 2 },
+      { x: 0, y: 0, z: -34, yaw: Math.PI },
+      { x: 0, y: 0, z: 34, yaw: 0 },
+      { x: -28, y: 0, z: -16, yaw: -0.7 },
+      { x: 28, y: 0, z: 16, yaw: Math.PI * 0.8 },
+    ],
+    flyoverCenter: [0, 3.0, 0],
+    flyoverRadius: 40,
+    flyoverHeight: 16,
+  },
+
   'obsidian-foundry': {
     id: 'obsidian-foundry',
     name: 'Obsidian Foundry',
@@ -522,8 +885,8 @@ export const ARENA_MAPS: Record<MapId, ArenaMapSpec> = {
       { id: 'porch-front', x: 0, y: 0, z: 18, w: 22, h: 1.0, d: 5.5, kind: 'bridge', color: '#b45309' },
       { id: 'porch-back', x: 0, y: 0, z: -20, w: 22, h: 1.0, d: 5.5, kind: 'bridge', color: '#b45309' },
       // Outer Compound Outpost Towers / Carports
-      { id: 'garage-outpost-w', x: -26, y: 0, z: 0, w: 5, h: 6.5, d: 5, kind: 'tower', color: '#334155' },
-      { id: 'gazebo-outpost-e', x: 26, y: 0, z: 0, w: 5, h: 6.5, d: 5, kind: 'tower', color: '#334155' },
+      { id: 'garage-outpost-w', x: -26, y: 0, z: 0, w: 5, h: 6.5, d: 5, kind: 'tower', color: '#334155', facade: 'suburban', roofStyle: 'hip' },
+      { id: 'gazebo-outpost-e', x: 26, y: 0, z: 0, w: 5, h: 6.5, d: 5, kind: 'tower', color: '#334155', facade: 'suburban', roofStyle: 'hip' },
     ],
     ramps: [
       // Interior Grand Staircases to 2nd-Floor Loft Balcony

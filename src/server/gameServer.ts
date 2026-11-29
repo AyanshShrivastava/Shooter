@@ -50,12 +50,12 @@ const SCORE_LIMIT_BY_MODE: Record<GameMode, number> = {
 
 const ROUND_DURATION_SEC = 300;
 const BOT_CALLSIGNS = [
-  'UNIT-V7',
-  'APEX-04',
-  'SPECTRE-AI',
-  'KESTREL-9',
-  'TITAN-2',
-  'VALKYRIE-X',
+  'RECON-01',
+  'GHOST-04',
+  'HAWK-07',
+  'WARDEN-2',
+  'VIPER-05',
+  'STRIKER-9',
 ];
 
 function sanitizeName(raw: string | undefined, fallback: string, maxLen = 18): string {
@@ -93,6 +93,33 @@ export class ArenaGameServer {
   }
 
   private seedDefaultRooms(): void {
+    this.createRoom({
+      id: 'srv-metro-na',
+      name: 'Metro Boulevard',
+      region: 'NA-East',
+      mapId: 'tilted-boulevard',
+      mode: 'ffa',
+      maxPlayers: 8,
+      fillBots: true,
+    });
+    this.createRoom({
+      id: 'srv-suburbs-us',
+      name: 'Oakridge Suburbs',
+      region: 'US-West',
+      mapId: 'pleasant-suburbs',
+      mode: 'skirmish',
+      maxPlayers: 8,
+      fillBots: true,
+    });
+    this.createRoom({
+      id: 'srv-route66-us',
+      name: 'Mirage Route 66',
+      region: 'NA-Central',
+      mapId: 'dusty-highway',
+      mode: 'ffa',
+      maxPlayers: 8,
+      fillBots: true,
+    });
     this.createRoom({
       id: 'srv-foundry-na',
       name: 'Foundry Sector 04',
@@ -245,7 +272,7 @@ export class ArenaGameServer {
     return this.createRoom({
       name: `Quick Arena #${this.rooms.size + 1}`,
       region: 'Auto',
-      mapId: preferredMapId ?? 'obsidian-foundry',
+      mapId: preferredMapId ?? 'tilted-boulevard',
       mode: 'ffa',
       maxPlayers: 8,
       fillBots: true,
@@ -579,7 +606,7 @@ export class ArenaGameServer {
       const botId = this.nextId('bot');
       const sp = map.spawnPoints[(room.players.size + room.bots.size + idx) % map.spawnPoints.length];
       idx++;
-      const characterId: CharacterId = idx % 2 === 0 ? 'vanguard-soldier' : 'apex-mech';
+      const characterId: CharacterId = 'vanguard-soldier';
       const weaponList: WeaponId[] = ['pulse-carbine', 'rail-rifle', 'scatter-gun', 'frag-launcher'];
       const weaponId = weaponList[idx % weaponList.length];
       const botName = BOT_CALLSIGNS[(room.bots.size + idx) % BOT_CALLSIGNS.length];
@@ -798,6 +825,9 @@ export class ArenaGameServer {
     room.roundEndedTimer = 7.0;
     const standings = this.collectParticipants(room).sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
     const mapIds: MapId[] = [
+      'tilted-boulevard',
+      'pleasant-suburbs',
+      'dusty-highway',
       'obsidian-foundry',
       'helios-outpost',
       'borealis-citadel',

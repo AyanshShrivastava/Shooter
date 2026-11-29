@@ -330,9 +330,9 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                     >
                       <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
                         <Users className="w-4 h-4 text-amber-400" />
-                        <span>Apex Mech</span>
+                        <span>Shadow Recon</span>
                       </div>
-                      <div className="text-xs text-zinc-400 mt-1">Robotic Chassis GLB</div>
+                      <div className="text-xs text-zinc-400 mt-1">Spec-Ops Human GLB</div>
                     </button>
                   </div>
                 </div>

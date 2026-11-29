@@ -1,4 +1,7 @@
 export type MapId =
+  | 'tilted-boulevard'
+  | 'pleasant-suburbs'
+  | 'dusty-highway'
   | 'obsidian-foundry'
   | 'helios-outpost'
   | 'borealis-citadel'

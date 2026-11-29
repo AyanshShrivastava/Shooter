@@ -53,7 +53,7 @@ export default function App() {
   const [screenState, setScreenState] = useState<AppScreenState>('title');
   const [callsign, setCallsign] = useState('Operative-01');
   const [characterId, setCharacterId] = useState<CharacterId>('vanguard-soldier');
-  const [selectedMapId, setSelectedMapId] = useState<MapId>('obsidian-foundry');
+  const [selectedMapId, setSelectedMapId] = useState<MapId>('tilted-boulevard');
   const [hud, setHud] = useState<HudTelemetrySnapshot>(INITIAL_HUD);
   const [muted, setMuted] = useState(false);
   const [perspective, setPerspective] = useState<CameraPerspective>('first-person');

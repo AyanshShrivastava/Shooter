@@ -4,6 +4,21 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { ArenaMapSpec, MapBox, MapRamp } from '../shared/maps';
 import { MapId } from '../shared/types';
 import { assetRegistry } from './assets';
+import {
+  addCitySkylineBackdrop,
+  addDesertHighwayBackdrop,
+  addSuburbanTreesBackdrop,
+  buildBuildingFacadeAndRoof,
+  buildRoadNetworkAndSidewalks,
+  buildStreetProps,
+  createFacadeAccumulator,
+  flushFacadeAccumulator,
+} from './streetProps';
+import {
+  buildTiltedBoulevardAtmosphere,
+  UrbanAtmosphereHandle,
+} from './atmosphericParticles';
+import { getRealSurfaceTextures, preloadRealSurfaceTextures } from './realMaterials';
 
 export type PbrSetKey = 'foundry_floor' | 'metal_panel' | 'canyon_sand' | 'arctic_ice';
 
@@ -19,6 +34,7 @@ export interface BuiltArenaScene {
   jumpPadRings: THREE.Mesh[];
   radarDishes: THREE.Object3D[];
   ambientMotes: THREE.Points | null;
+  tiltedAtmosphere: UrbanAtmosphereHandle | null;
   cloudLayer: THREE.Object3D | null;
   skyMesh: Sky | null;
   relicGroup: THREE.Object3D | null;
@@ -41,6 +57,39 @@ interface SkyBiomeConfig {
 }
 
 const SKY_BIOME_PRESETS: Record<MapId, SkyBiomeConfig> = {
+  'tilted-boulevard': {
+    elevationDeg: 32,
+    azimuthDeg: 148,
+    turbidity: 3.4,
+    rayleigh: 1.7,
+    mieCoefficient: 0.002,
+    mieDirectionalG: 0.72,
+    cloudCoverage: 0.4,
+    cloudDensity: 0.36,
+    cloudElevation: 0.6,
+  },
+  'pleasant-suburbs': {
+    elevationDeg: 36,
+    azimuthDeg: 142,
+    turbidity: 2.8,
+    rayleigh: 1.55,
+    mieCoefficient: 0.0018,
+    mieDirectionalG: 0.7,
+    cloudCoverage: 0.38,
+    cloudDensity: 0.32,
+    cloudElevation: 0.64,
+  },
+  'dusty-highway': {
+    elevationDeg: 24,
+    azimuthDeg: 162,
+    turbidity: 5.2,
+    rayleigh: 2.1,
+    mieCoefficient: 0.0024,
+    mieDirectionalG: 0.72,
+    cloudCoverage: 0.22,
+    cloudDensity: 0.28,
+    cloudElevation: 0.68,
+  },
   'obsidian-foundry': {
     elevationDeg: 18,
     azimuthDeg: 145,
@@ -176,8 +225,9 @@ export function preloadPbrTextures(renderer: THREE.WebGLRenderer): Promise<void>
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
   const keys: PbrSetKey[] = ['foundry_floor', 'metal_panel', 'canyon_sand', 'arctic_ice'];
 
-  pbrPreloadPromise = Promise.all(
-    keys.map(async (key) => {
+  pbrPreloadPromise = Promise.all([
+    preloadRealSurfaceTextures(renderer),
+    ...keys.map(async (key) => {
       try {
         const [diff, nor, rough] = await Promise.all([
           loadSinglePbrTexture(`/textures/${key}/diff.jpg`, THREE.SRGBColorSpace, maxAniso),
@@ -189,7 +239,7 @@ export function preloadPbrTextures(renderer: THREE.WebGLRenderer): Promise<void>
         // Fallback procedural materials remain active if offline/unavailable
       }
     }),
-  ).then(() => undefined);
+  ]).then(() => undefined);
 
   return pbrPreloadPromise;
 }
@@ -277,49 +327,27 @@ function createStylizedBiomeFloorColor(
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
+  const rand = seededRand(map.id.length * 97 + 13);
 
-  const palette =
-    map.id === 'estate-garden'
-      ? { base: '#2e4a12', alt: '#3b5d17', seam: '#4d7c0f' }
+  const baseHex =
+    map.id === 'estate-garden' || map.id === 'pleasant-suburbs'
+      ? '#44632c'
       : map.id === 'safehouse-manor'
-        ? { base: '#5c2c0e', alt: '#6e3613', seam: '#361705' }
-        : map.id === 'zen-pagoda'
-          ? { base: '#6b7585', alt: '#5b6575', seam: '#414a59' }
-          : { base: '#2c323d', alt: '#252b35', seam: '#191d24' };
+        ? '#5b3922'
+        : map.id === 'tilted-boulevard'
+          ? '#6f7782'
+          : map.id === 'zen-pagoda'
+            ? '#7c8288'
+            : '#3d4551';
 
-  ctx.fillStyle = palette.base;
+  ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, size, size);
 
-  if (map.id === 'safehouse-manor') {
-    // Timber plank slats
-    ctx.fillStyle = palette.alt;
-    for (let y = 0; y < size; y += 32) {
-      if ((y / 32) % 2 === 0) ctx.fillRect(0, y, size, 32);
-    }
-    ctx.strokeStyle = palette.seam;
-    ctx.lineWidth = 3;
-    for (let y = 0; y <= size; y += 32) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(size, y);
-      ctx.stroke();
-    }
-  } else if (map.id === 'zen-pagoda') {
-    // Raked Zen courtyard sand/stone waves + stone flag borders
-    ctx.fillStyle = palette.alt;
-    for (let y = 0; y < size; y += 16) {
-      ctx.fillRect(0, y, size, 6);
-    }
-    ctx.strokeStyle = palette.seam;
-    ctx.lineWidth = 4;
-    ctx.strokeRect(2, 2, size - 4, size - 4);
-  } else {
-    ctx.fillStyle = palette.alt;
-    ctx.fillRect(0, 0, size / 2, size / 2);
-    ctx.fillRect(size / 2, size / 2, size / 2, size / 2);
-    ctx.strokeStyle = palette.seam;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(2, 2, size - 4, size - 4);
+  // Subtle organic mottling instead of artificial checkerboard blocks
+  for (let i = 0; i < 600; i++) {
+    const shade = rand() > 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.045)';
+    ctx.fillStyle = shade;
+    ctx.fillRect(rand() * size, rand() * size, 2 + rand() * 8, 2 + rand() * 8);
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -389,17 +417,13 @@ function createConfiguredSky(mapId: MapId, showSunDisc: boolean): { sky: Sky; su
 }
 
 /**
- * Generates faceted low-poly terrain surrounding the combat arena with vertex-colored elevation bands
- * (valley floor -> mid slope -> sunlit crest) so natural ridges catch directional sun & sky fill.
+ * Generates smooth rolling terrain surrounding the combat arena with natural elevation bands.
  */
 function createLowPolyOuterTerrain(map: ArenaMapSpec): THREE.BufferGeometry {
-  const geo = new THREE.PlaneGeometry(460, 460, 56, 56);
+  const geo = new THREE.PlaneGeometry(460, 460, 72, 72);
   geo.rotateX(-Math.PI / 2);
 
-  const nonIndexed = geo.toNonIndexed();
-  geo.dispose();
-
-  const pos = nonIndexed.attributes.position;
+  const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
   const randSeed =
     map.id === 'helios-outpost'
@@ -417,15 +441,18 @@ function createLowPolyOuterTerrain(map: ArenaMapSpec): THREE.BufferGeometry {
                 : 19;
 
   const palettes: Record<MapId, [string, string, string]> = {
+    'tilted-boulevard': ['#3c4b39', '#4f5d6b', '#677483'],
+    'pleasant-suburbs': ['#324d24', '#42662b', '#567a36'],
+    'dusty-highway': ['#8e5534', '#a86942', '#c5895d'],
     'obsidian-foundry': ['#222731', '#343c4a', '#4c5566'],
     'helios-outpost': ['#9b5c34', '#b87042', '#d69767'],
     'borealis-citadel': ['#5b728f', '#89a3bf', '#dce8f5'],
-    'estate-garden': ['#2d5016', '#4d7c0f', '#a3e635'],
-    'safehouse-manor': ['#292524', '#57534e', '#ea580c'],
-    'neon-rooftop': ['#020617', '#0f172a', '#06b6d4'],
-    'oasis-temple': ['#b45309', '#d97706', '#fde68a'],
-    'cyber-harbor': ['#0c2d48', '#144266', '#38bdf8'],
-    'zen-pagoda': ['#3f2720', '#7c2d12', '#fb923c'],
+    'estate-garden': ['#2f4d20', '#41682a', '#5f873c'],
+    'safehouse-manor': ['#2f2b26', '#4a4339', '#6e523a'],
+    'neon-rooftop': ['#020617', '#0f172a', '#1e293b'],
+    'oasis-temple': ['#9f5f24', '#bd7a35', '#d9a45f'],
+    'cyber-harbor': ['#0c2d48', '#144266', '#28648f'],
+    'zen-pagoda': ['#3f2c24', '#693c28', '#995335'],
   };
   const [lowHex, midHex, peakHex] = palettes[map.id] ?? palettes['obsidian-foundry'];
   const lowCol = new THREE.Color(lowHex);
@@ -437,18 +464,17 @@ function createLowPolyOuterTerrain(map: ArenaMapSpec): THREE.BufferGeometry {
     const edgeDist = Math.max(Math.abs(x), Math.abs(z)) - (map.halfExtent + 3.5);
     if (edgeDist <= 0) return -0.04;
     if (map.id === 'cyber-harbor') {
-      // Water basin right outside dock, distant breakwaters further out
       if (edgeDist < 28) return -1.8;
       const farDist = edgeDist - 28;
       const wave = Math.sin(x * 0.04 + randSeed) * Math.cos(z * 0.04) * 3.5;
       return -1.2 + Math.min(1, farDist / 24) * Math.max(0, farDist * 0.1 + wave + 2.5);
     }
-    const blend = Math.min(1, edgeDist / 26);
+    const blend = Math.min(1, edgeDist / 28);
     const wave =
-      Math.sin(x * 0.055 + randSeed) * Math.cos(z * 0.05 + randSeed * 0.5) * 6.5 +
-      Math.sin((x + z) * 0.032) * 5.2 +
-      Math.cos((x - z) * 0.09) * 2.1;
-    const ridge = Math.max(0, edgeDist * 0.14 + wave + 3.2);
+      Math.sin(x * 0.055 + randSeed) * Math.cos(z * 0.05 + randSeed * 0.5) * 6.0 +
+      Math.sin((x + z) * 0.032) * 4.8 +
+      Math.cos((x - z) * 0.085) * 1.9;
+    const ridge = Math.max(0, edgeDist * 0.13 + wave + 3.0);
     return -0.04 + blend * ridge;
   };
 
@@ -469,13 +495,14 @@ function createLowPolyOuterTerrain(map: ArenaMapSpec): THREE.BufferGeometry {
     colors[i * 3 + 2] = cTmp.b;
   }
 
-  nonIndexed.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  nonIndexed.computeVertexNormals();
-  return nonIndexed;
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  scalePlaneUVs(geo, 460, 460, 14);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 function createDisplacedCliffGeometry(seed: number): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(1, 1);
+  const geo = new THREE.SphereGeometry(1, 18, 12);
   const pos = geo.attributes.position;
   const rand = seededRand(seed);
   const phaseA = rand() * 6.28;
@@ -487,12 +514,12 @@ function createDisplacedCliffGeometry(seed: number): THREE.BufferGeometry {
     let vz = pos.getZ(i);
     if (vy < -0.25) vy = -0.3;
     const n =
-      Math.sin(vx * 3.1 + phaseA) * Math.cos(vz * 2.9 + phaseB) * 0.24 +
-      Math.sin((vx + vy) * 5.2 + phaseB) * 0.11;
-    const scaleXZ = 1.0 + n - Math.max(0, vy) * 0.28;
+      Math.sin(vx * 3.1 + phaseA) * Math.cos(vz * 2.9 + phaseB) * 0.22 +
+      Math.sin((vx + vy) * 5.2 + phaseB) * 0.1;
+    const scaleXZ = 1.0 + n - Math.max(0, vy) * 0.26;
     vx *= scaleXZ;
     vz *= scaleXZ;
-    vy = vy * 1.18 + Math.abs(n) * 0.35;
+    vy = vy * 1.15 + Math.abs(n) * 0.32;
     pos.setXYZ(i, vx, vy, vz);
   }
   geo.computeVertexNormals();
@@ -553,7 +580,7 @@ export function setupSceneEnvironment(
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = pmrem.fromScene(envScene, 0.04).texture;
   scene.environment = envTex;
-  scene.environmentIntensity = 0.46;
+  scene.environmentIntensity = 0.62;
 
   pmrem.dispose();
   sky.geometry.dispose();
@@ -573,7 +600,9 @@ interface BatchTransform {
   sx: number;
   sy: number;
   sz: number;
+  rx?: number;
   ry?: number;
+  rz?: number;
 }
 
 interface ArchBatchAccumulator {
@@ -582,6 +611,7 @@ interface ArchBatchAccumulator {
   steelBoxes: BatchTransform[];
   stanchions: BatchTransform[];
   aoPlanes: BatchTransform[];
+  paverBoxes: BatchTransform[];
 }
 
 function flushBoxBatch(
@@ -601,7 +631,7 @@ function flushBoxBatch(
   for (let i = 0; i < transforms.length; i++) {
     const t = transforms[i];
     dummy.position.set(t.px, t.py, t.pz);
-    dummy.rotation.set(0, t.ry ?? 0, 0);
+    dummy.rotation.set(t.rx ?? 0, t.ry ?? 0, t.rz ?? 0);
     dummy.scale.set(t.sx, t.sy, t.sz);
     dummy.updateMatrix();
     inst.setMatrixAt(i, dummy.matrix);
@@ -613,6 +643,7 @@ function flushBoxBatch(
 
 function addArchitecturalDetail(
   b: MapBox,
+  mapId: MapId,
   root: THREE.Group,
   radarDishes: THREE.Object3D[],
   disposables: Array<{ dispose: () => void }>,
@@ -627,7 +658,7 @@ function addArchitecturalDetail(
     batches.aoPlanes.push({ px: b.x, py: 0.014, pz: b.z, sx: b.w + 2.8, sy: 1, sz: b.d + 2.8 });
   }
 
-  if (b.kind === 'core' || b.kind === 'tower') {
+  if ((b.kind === 'core' || b.kind === 'tower') && !b.facade) {
     const plinthRadius = Math.max(b.w, b.d) * 0.72;
     const plinthGeo = new THREE.CylinderGeometry(plinthRadius * 0.92, plinthRadius, 0.44, 8);
     const plinth = new THREE.Mesh(plinthGeo, darkMat);
@@ -651,7 +682,7 @@ function addArchitecturalDetail(
       batches.stanchions.push({ px: b.x + ox, py: b.y + b.h * 0.5, pz: b.z + oz, sx: 0.34, sy: b.h, sz: 0.34 });
     }
 
-    const beacon = new THREE.PointLight(accentColor, 2.4, 22, 1.6);
+    const beacon = new THREE.PointLight(accentColor, 2.2, 20, 1.6);
     beacon.position.set(b.x, b.y + b.h + 1.6, b.z);
     root.add(beacon);
 
@@ -663,9 +694,8 @@ function addArchitecturalDetail(
       if (b.id !== 'fountain-base') waterGeo.rotateX(-Math.PI / 2);
       const waterMat = new THREE.MeshStandardMaterial({
         color: 0x38bdf8,
-        roughness: 0.1,
-        metalness: 0.58,
-        flatShading: true,
+        roughness: 0.08,
+        metalness: 0.68,
       });
       const waterMesh = new THREE.Mesh(waterGeo, waterMat);
       waterMesh.position.set(b.x, b.y + b.h + 0.02, b.z);
@@ -673,11 +703,15 @@ function addArchitecturalDetail(
       disposables.push(waterGeo, waterMat);
     }
   } else if (b.kind === 'bridge') {
-    batches.steelBoxes.push({ px: b.x, py: b.y + b.h - 0.08, pz: b.z, sx: b.w + 0.3, sy: 0.22, sz: b.d + 0.3 });
-    batches.trimBoxes.push({ px: b.x, py: b.y + b.h - 0.23, pz: b.z, sx: b.w + 0.34, sy: 0.08, sz: b.d + 0.34 });
+    if (b.roofStyle !== 'canopy') {
+      batches.steelBoxes.push({ px: b.x, py: b.y + b.h - 0.08, pz: b.z, sx: b.w + 0.3, sy: 0.22, sz: b.d + 0.3 });
+      if (!b.facade) {
+        batches.trimBoxes.push({ px: b.x, py: b.y + b.h - 0.23, pz: b.z, sx: b.w + 0.34, sy: 0.08, sz: b.d + 0.34 });
+      }
+    }
 
     if (b.id === 'gazebo-platform') {
-      const colGeo = new THREE.CylinderGeometry(0.24, 0.32, 4.4, 6);
+      const colGeo = new THREE.CylinderGeometry(0.24, 0.32, 4.4, 12);
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
         const col = new THREE.Mesh(colGeo, steelMat);
@@ -685,12 +719,11 @@ function addArchitecturalDetail(
         col.castShadow = true;
         root.add(col);
       }
-      const roofGeo = new THREE.ConeGeometry(b.w * 0.58, 3.4, 8);
+      const roofGeo = new THREE.ConeGeometry(b.w * 0.58, 3.4, 12);
       const roofMat = new THREE.MeshStandardMaterial({
         color: 0x0f766e,
-        roughness: 0.62,
-        metalness: 0.24,
-        flatShading: true,
+        roughness: 0.68,
+        metalness: 0.22,
       });
       const roof = new THREE.Mesh(roofGeo, roofMat);
       roof.position.set(b.x, b.y + b.h + 4.4 + 1.7, b.z);
@@ -707,6 +740,15 @@ function addArchitecturalDetail(
       for (const [ox, oz] of corners) {
         batches.stanchions.push({ px: b.x + ox, py: b.y + (b.h + 0.9) * 0.5, pz: b.z + oz, sx: 0.22, sy: b.h + 0.9, sz: 0.22 });
       }
+      // Horizontal safety handrails along long bridge edges
+      const railY = b.y + b.h + 0.78;
+      if (b.w >= b.d) {
+        batches.steelBoxes.push({ px: b.x, py: railY, pz: b.z - b.d * 0.5 + 0.22, sx: b.w - 0.35, sy: 0.1, sz: 0.1 });
+        batches.steelBoxes.push({ px: b.x, py: railY, pz: b.z + b.d * 0.5 - 0.22, sx: b.w - 0.35, sy: 0.1, sz: 0.1 });
+      } else {
+        batches.steelBoxes.push({ px: b.x - b.w * 0.5 + 0.22, py: railY, pz: b.z, sx: 0.1, sy: 0.1, sz: b.d - 0.35 });
+        batches.steelBoxes.push({ px: b.x + b.w * 0.5 - 0.22, py: railY, pz: b.z, sx: 0.1, sy: 0.1, sz: b.d - 0.35 });
+      }
     }
   } else if (b.kind === 'tower') {
     if (b.id === 'chimney-stack') {
@@ -714,31 +756,94 @@ function addArchitecturalDetail(
       hearth.position.set(b.x, b.y + 1.6, b.z + 2.4);
       root.add(hearth);
     }
-    batches.darkBoxes.push({ px: b.x, py: b.y + b.h * 0.52, pz: b.z, sx: b.w + 0.18, sy: 0.28, sz: b.d + 0.18 });
-    batches.trimBoxes.push({ px: b.x, py: b.y + b.h - 0.3, pz: b.z, sx: (b.w + 0.18) * 1.03, sy: 0.14, sz: (b.d + 0.18) * 1.03 });
+    if (!b.facade) {
+      batches.darkBoxes.push({ px: b.x, py: b.y + b.h * 0.52, pz: b.z, sx: b.w + 0.18, sy: 0.28, sz: b.d + 0.18 });
+      batches.trimBoxes.push({ px: b.x, py: b.y + b.h - 0.3, pz: b.z, sx: (b.w + 0.18) * 1.03, sy: 0.14, sz: (b.d + 0.18) * 1.03 });
 
-    const roofGeo = new THREE.ConeGeometry(Math.max(b.w, b.d) * 0.72, 1.35, 4);
-    const roof = new THREE.Mesh(roofGeo, steelMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.position.set(b.x, b.y + b.h + 0.67, b.z);
-    roof.castShadow = true;
+      const towerCorners: Array<[number, number]> = [
+        [-b.w * 0.48, -b.d * 0.48],
+        [b.w * 0.48, -b.d * 0.48],
+        [-b.w * 0.48, b.d * 0.48],
+        [b.w * 0.48, b.d * 0.48],
+      ];
+      for (const [ox, oz] of towerCorners) {
+        batches.stanchions.push({ px: b.x + ox, py: b.y + b.h * 0.5, pz: b.z + oz, sx: 0.28, sy: b.h, sz: 0.28 });
+      }
+    }
 
-    const mastGeo = new THREE.CylinderGeometry(0.07, 0.13, 2.1, 6);
-    const mast = new THREE.Mesh(mastGeo, steelMat);
-    mast.position.set(b.x, b.y + b.h + 1.9, b.z);
+    if (mapId === 'zen-pagoda') {
+      // Multi-tier flared pagoda eaves + finial spire
+      const eaveRadius = Math.max(b.w, b.d) * 0.88;
+      const eaveMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        roughness: 0.68,
+        metalness: 0.24,
+      });
+      const tier1Geo = new THREE.ConeGeometry(eaveRadius, 1.15, 4);
+      const tier1 = new THREE.Mesh(tier1Geo, eaveMat);
+      tier1.rotation.y = Math.PI / 4;
+      tier1.position.set(b.x, b.y + b.h + 0.48, b.z);
+      tier1.castShadow = true;
 
-    const dishPivot = new THREE.Group();
-    dishPivot.position.set(b.x, b.y + b.h + 2.85, b.z);
-    const dishBarGeo = new THREE.BoxGeometry(1.55, 0.24, 0.14);
-    const dishBar = new THREE.Mesh(dishBarGeo, steelMat);
-    const dishTipGeo = new THREE.OctahedronGeometry(0.18, 0);
-    const dishTip = new THREE.Mesh(dishTipGeo, trimMat);
-    dishTip.position.y = 0.26;
-    dishPivot.add(dishBar, dishTip);
-    radarDishes.push(dishPivot);
+      const tier2Geo = new THREE.ConeGeometry(eaveRadius * 0.68, 1.1, 4);
+      const tier2 = new THREE.Mesh(tier2Geo, eaveMat);
+      tier2.rotation.y = Math.PI / 4;
+      tier2.position.set(b.x, b.y + b.h + 1.45, b.z);
+      tier2.castShadow = true;
 
-    root.add(roof, mast, dishPivot);
-    disposables.push(roofGeo, mastGeo, dishBarGeo, dishTipGeo);
+      const spireGeo = new THREE.CylinderGeometry(0.05, 0.12, 1.5, 10);
+      const spire = new THREE.Mesh(spireGeo, trimMat);
+      spire.position.set(b.x, b.y + b.h + 2.4, b.z);
+
+      root.add(tier1, tier2, spire);
+      disposables.push(eaveMat, tier1Geo, tier2Geo, spireGeo);
+    } else if (mapId === 'safehouse-manor' || mapId === 'estate-garden') {
+      // Pitched slate/terracotta architectural hip roof + warm window trim band
+      const hipMat = new THREE.MeshStandardMaterial({
+        color: mapId === 'estate-garden' ? 0x1e4d3b : 0x3f2e26,
+        roughness: 0.78,
+        metalness: 0.1,
+      });
+      const roofGeo = new THREE.ConeGeometry(Math.max(b.w, b.d) * 0.82, 1.9, 4);
+      const roof = new THREE.Mesh(roofGeo, hipMat);
+      roof.rotation.y = Math.PI / 4;
+      roof.position.set(b.x, b.y + b.h + 0.92, b.z);
+      roof.castShadow = true;
+      root.add(roof);
+      disposables.push(hipMat, roofGeo);
+    } else if (mapId === 'helios-outpost' || mapId === 'oasis-temple') {
+      // Stepped sandstone cap + obelisk spire
+      batches.steelBoxes.push({ px: b.x, py: b.y + b.h + 0.25, pz: b.z, sx: b.w * 0.78, sy: 0.48, sz: b.d * 0.78 });
+      const obeliskGeo = new THREE.ConeGeometry(Math.max(b.w, b.d) * 0.34, 1.85, 4);
+      const obelisk = new THREE.Mesh(obeliskGeo, trimMat);
+      obelisk.rotation.y = Math.PI / 4;
+      obelisk.position.set(b.x, b.y + b.h + 1.35, b.z);
+      root.add(obelisk);
+      disposables.push(obeliskGeo);
+    } else if (!b.roofStyle) {
+      const roofGeo = new THREE.ConeGeometry(Math.max(b.w, b.d) * 0.72, 1.35, 4);
+      const roof = new THREE.Mesh(roofGeo, steelMat);
+      roof.rotation.y = Math.PI / 4;
+      roof.position.set(b.x, b.y + b.h + 0.67, b.z);
+      roof.castShadow = true;
+
+      const mastGeo = new THREE.CylinderGeometry(0.07, 0.13, 2.1, 6);
+      const mast = new THREE.Mesh(mastGeo, steelMat);
+      mast.position.set(b.x, b.y + b.h + 1.9, b.z);
+
+      const dishPivot = new THREE.Group();
+      dishPivot.position.set(b.x, b.y + b.h + 2.85, b.z);
+      const dishBarGeo = new THREE.BoxGeometry(1.55, 0.24, 0.14);
+      const dishBar = new THREE.Mesh(dishBarGeo, steelMat);
+      const dishTipGeo = new THREE.OctahedronGeometry(0.18, 0);
+      const dishTip = new THREE.Mesh(dishTipGeo, trimMat);
+      dishTip.position.y = 0.26;
+      dishPivot.add(dishBar, dishTip);
+      radarDishes.push(dishPivot);
+
+      root.add(roof, mast, dishPivot);
+      disposables.push(roofGeo, mastGeo, dishBarGeo, dishTipGeo);
+    }
   } else if (b.kind === 'cover') {
     const shellGeo = createBeveledBoxGeometry(b.w + 0.06, b.h - 0.22, b.d + 0.06, 0.08, 2.6);
     const shell = new THREE.Mesh(shellGeo, containerMat);
@@ -756,20 +861,22 @@ function addArchitecturalDetail(
 function addBiomeLowPolyScenery(
   map: ArenaMapSpec,
   root: THREE.Group,
+  renderer: THREE.WebGLRenderer,
   disposables: Array<{ dispose: () => void }>,
   accentColor: string,
 ): void {
   const rand = seededRand(map.id.length * 409 + 17);
   const dummy = new THREE.Object3D();
+  const surfaces = getRealSurfaceTextures(renderer);
 
   if (map.id === 'borealis-citadel') {
     const count = 34;
-    const trunkGeo = new THREE.CylinderGeometry(0.28, 0.45, 2.6, 6);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.9, flatShading: true });
-    const foliageGeo = new THREE.ConeGeometry(2.1, 4.6, 6);
-    const foliageMat = new THREE.MeshStandardMaterial({ color: 0x1e4d45, roughness: 0.84, flatShading: true });
-    const snowCapGeo = new THREE.ConeGeometry(1.45, 2.2, 6);
-    const snowMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55, flatShading: true });
+    const trunkGeo = new THREE.CylinderGeometry(0.28, 0.45, 2.6, 10);
+    const trunkMat = new THREE.MeshStandardMaterial({ map: surfaces.barkDiff, color: 0x8a6d56, roughness: 0.92 });
+    const foliageGeo = new THREE.ConeGeometry(2.1, 4.6, 12);
+    const foliageMat = new THREE.MeshStandardMaterial({ map: surfaces.foliageLeafDiff, color: 0x3f7064, roughness: 0.86 });
+    const snowCapGeo = new THREE.ConeGeometry(1.45, 2.2, 12);
+    const snowMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65 });
 
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
     const leaves = new THREE.InstancedMesh(foliageGeo, foliageMat, count);
@@ -792,7 +899,7 @@ function addBiomeLowPolyScenery(
       dummy.position.set(px, 4.1 * s, pz);
       dummy.updateMatrix();
       leaves.setMatrixAt(i, dummy.matrix);
-      tint.setHex(0x1f554c).offsetHSL((rand() - 0.5) * 0.04, 0, (rand() - 0.5) * 0.08);
+      tint.setHex(0x8bbab0).offsetHSL((rand() - 0.5) * 0.04, 0, (rand() - 0.5) * 0.08);
       leaves.setColorAt(i, tint);
 
       dummy.position.set(px, 5.7 * s, pz);
@@ -806,8 +913,8 @@ function addBiomeLowPolyScenery(
     disposables.push(trunkGeo, trunkMat, foliageGeo, foliageMat, snowCapGeo, snowMat);
   } else if (map.id === 'helios-outpost') {
     const count = 28;
-    const mesaGeo = new THREE.CylinderGeometry(1.8, 3.6, 7.5, 6);
-    const mesaMat = new THREE.MeshStandardMaterial({ color: 0xb9683a, roughness: 0.9, flatShading: true });
+    const mesaGeo = new THREE.CylinderGeometry(1.8, 3.6, 7.5, 14);
+    const mesaMat = new THREE.MeshStandardMaterial({ color: 0xb9683a, roughness: 0.92 });
     const mesas = new THREE.InstancedMesh(mesaGeo, mesaMat, count);
     const tint = new THREE.Color();
     for (let i = 0; i < count; i++) {
@@ -828,10 +935,10 @@ function addBiomeLowPolyScenery(
     disposables.push(mesaGeo, mesaMat);
   } else if (map.id === 'estate-garden') {
     const treeCount = 30;
-    const trunkGeo = new THREE.CylinderGeometry(0.2, 0.32, 2.2, 6);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.9, flatShading: true });
-    const cypressGeo = new THREE.ConeGeometry(1.35, 6.2, 6);
-    const cypressMat = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.82, flatShading: true });
+    const trunkGeo = new THREE.CylinderGeometry(0.2, 0.32, 2.2, 10);
+    const trunkMat = new THREE.MeshStandardMaterial({ map: surfaces.barkDiff, color: 0x8a6d56, roughness: 0.92 });
+    const cypressGeo = new THREE.ConeGeometry(1.35, 6.2, 12);
+    const cypressMat = new THREE.MeshStandardMaterial({ map: surfaces.foliageLeafDiff, color: 0x3b6e4a, roughness: 0.86 });
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
     const foliage = new THREE.InstancedMesh(cypressGeo, cypressMat, treeCount);
     const tint = new THREE.Color();
@@ -848,7 +955,7 @@ function addBiomeLowPolyScenery(
       dummy.position.set(Math.cos(angle) * dist, 4.2 * s, Math.sin(angle) * dist);
       dummy.updateMatrix();
       foliage.setMatrixAt(i, dummy.matrix);
-      tint.setHex(0x14532d).offsetHSL((rand() - 0.5) * 0.05, 0, (rand() - 0.5) * 0.08);
+      tint.setHex(0x6b9e78).offsetHSL((rand() - 0.5) * 0.05, 0, (rand() - 0.5) * 0.08);
       foliage.setColorAt(i, tint);
     }
     trunks.computeBoundingSphere();
@@ -857,10 +964,10 @@ function addBiomeLowPolyScenery(
     disposables.push(trunkGeo, trunkMat, cypressGeo, cypressMat);
 
     const bushCount = 36;
-    const bushGeo = new THREE.DodecahedronGeometry(0.95, 0);
-    const bushMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, flatShading: true });
+    const bushGeo = new THREE.SphereGeometry(0.95, 10, 8);
+    const bushMat = new THREE.MeshStandardMaterial({ map: surfaces.foliageLeafDiff, color: 0xffffff, roughness: 0.88 });
     const bushes = new THREE.InstancedMesh(bushGeo, bushMat, bushCount);
-    const bushColors = [0xdb2777, 0xf43f5e, 0xf59e0b, 0x10b981, 0x38bdf8, 0xf8fafc];
+    const bushColors = [0xdb2777, 0xf43f5e, 0xf59e0b, 0x22c55e, 0x38bdf8, 0xe2e8f0];
     for (let i = 0; i < bushCount; i++) {
       const angle = (i / bushCount) * Math.PI * 2;
       const dist = map.halfExtent + 4 + rand() * 12;
@@ -908,19 +1015,30 @@ function addBiomeLowPolyScenery(
     const cabinCount = 10;
     const cabinGeo = createBeveledBoxGeometry(4.2, 2.8, 5.2, 0.15, 2.5);
     const cabinMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8, flatShading: true });
+    const cabinRoofGeo = new THREE.ConeGeometry(3.7, 2.1, 4);
+    const cabinRoofMat = new THREE.MeshStandardMaterial({ color: 0x332721, roughness: 0.82, flatShading: true });
     const cabins = new THREE.InstancedMesh(cabinGeo, cabinMat, cabinCount);
+    const cabinRoofs = new THREE.InstancedMesh(cabinRoofGeo, cabinRoofMat, cabinCount);
     for (let i = 0; i < cabinCount; i++) {
       const angle = (i / cabinCount) * Math.PI * 2 + 0.3;
       const dist = map.halfExtent + 28 + (i % 3) * 12;
-      dummy.position.set(Math.cos(angle) * dist, 3.5 + (i % 4) * 2, Math.sin(angle) * dist);
+      const sc = 1.2 + rand() * 0.5;
+      const cy = 3.5 + (i % 4) * 2;
+      dummy.position.set(Math.cos(angle) * dist, cy, Math.sin(angle) * dist);
       dummy.rotation.set(0, angle + Math.PI / 2, 0);
-      dummy.scale.setScalar(1.2 + rand() * 0.5);
+      dummy.scale.setScalar(sc);
       dummy.updateMatrix();
       cabins.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(Math.cos(angle) * dist, cy + 2.35 * sc, Math.sin(angle) * dist);
+      dummy.rotation.set(0, angle + Math.PI / 4, 0);
+      dummy.updateMatrix();
+      cabinRoofs.setMatrixAt(i, dummy.matrix);
     }
     cabins.computeBoundingSphere();
-    root.add(cabins);
-    disposables.push(cabinGeo, cabinMat);
+    cabinRoofs.computeBoundingSphere();
+    root.add(cabins, cabinRoofs);
+    disposables.push(cabinGeo, cabinMat, cabinRoofGeo, cabinRoofMat);
   } else if (map.id === 'neon-rooftop') {
     const towerCount = 32;
     const towerGeo = createBeveledBoxGeometry(12, 60, 12, 0.35, 6);
@@ -1042,10 +1160,10 @@ function addBiomeLowPolyScenery(
   } else if (map.id === 'zen-pagoda') {
     // Autumn Maple & Sakura trees + Crimson Torii Perimeter Pillars
     const treeCount = 32;
-    const trunkGeo = new THREE.CylinderGeometry(0.24, 0.42, 3.0, 6);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3f2316, roughness: 0.9, flatShading: true });
-    const crownGeo = new THREE.DodecahedronGeometry(2.2, 0);
-    const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, flatShading: true });
+    const trunkGeo = new THREE.CylinderGeometry(0.24, 0.42, 3.0, 10);
+    const trunkMat = new THREE.MeshStandardMaterial({ map: surfaces.barkDiff, color: 0x7c5840, roughness: 0.92 });
+    const crownGeo = new THREE.SphereGeometry(2.05, 10, 8);
+    const crownMat = new THREE.MeshStandardMaterial({ map: surfaces.foliageLeafDiff, color: 0xffffff, roughness: 0.82 });
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
     const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
     const tint = new THREE.Color();
@@ -1078,7 +1196,6 @@ function addBiomeLowPolyScenery(
       color: 0xdc2626,
       roughness: 0.45,
       metalness: 0.25,
-      flatShading: true,
     });
     const posts = new THREE.InstancedMesh(toriiPostGeo, toriiMat, 8);
     const beams = new THREE.InstancedMesh(toriiBeamGeo, toriiMat, 4);
@@ -1110,6 +1227,43 @@ function addBiomeLowPolyScenery(
     beams.computeBoundingSphere();
     root.add(posts, beams);
     disposables.push(toriiPostGeo, toriiBeamGeo, toriiMat);
+
+    // Glowing stone lanterns along perimeter edges
+    const lanternCount = 8;
+    const lanternStandGeo = new THREE.CylinderGeometry(0.24, 0.34, 1.45, 10);
+    const lanternStandMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
+    const lanternGlowGeo = new THREE.BoxGeometry(0.42, 0.42, 0.42);
+    const lanternGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xfde68a,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.5,
+      roughness: 0.25,
+    });
+    const stands = new THREE.InstancedMesh(lanternStandGeo, lanternStandMat, lanternCount);
+    const glows = new THREE.InstancedMesh(lanternGlowGeo, lanternGlowMat, lanternCount);
+    for (let i = 0; i < lanternCount; i++) {
+      const a = ((i + 0.5) / lanternCount) * Math.PI * 2;
+      const d = map.halfExtent + 2.6;
+      dummy.position.set(Math.cos(a) * d, 0.72, Math.sin(a) * d);
+      dummy.rotation.set(0, a, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      stands.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(Math.cos(a) * d, 1.65, Math.sin(a) * d);
+      dummy.updateMatrix();
+      glows.setMatrixAt(i, dummy.matrix);
+    }
+    stands.computeBoundingSphere();
+    glows.computeBoundingSphere();
+    root.add(stands, glows);
+    disposables.push(lanternStandGeo, lanternStandMat, lanternGlowGeo, lanternGlowMat);
+  } else if (map.id === 'tilted-boulevard') {
+    addCitySkylineBackdrop(map, root, renderer, disposables);
+  } else if (map.id === 'pleasant-suburbs') {
+    addSuburbanTreesBackdrop(map, root, renderer, disposables);
+  } else if (map.id === 'dusty-highway') {
+    addDesertHighwayBackdrop(map, root, disposables);
   } else {
     const count = 26;
     const shardGeo = new THREE.OctahedronGeometry(1.4, 0);
@@ -1163,34 +1317,48 @@ export function buildArenaMapScene(
 
   const sunPosition = sunDir.clone().multiplyScalar(84);
 
-  // Stylized Low-Poly Floating Sky Clouds (InstancedMesh)
-  const cloudCount = 32;
-  const cloudGeo = new THREE.IcosahedronGeometry(1, 0);
+  // Soft Multi-Puff Volumetric Sky Clouds (InstancedMesh)
+  const clusterCount = 14;
+  const puffsPerCluster = 4;
+  const cloudCount = clusterCount * puffsPerCluster;
+  const cloudGeo = new THREE.SphereGeometry(1, 10, 8);
   const cloudMat = new THREE.MeshStandardMaterial({
-    color: 0xcbd5e1,
+    color: 0xffffff,
+    emissive: 0xf1f5f9,
+    emissiveIntensity: 0.34,
     roughness: 0.96,
     metalness: 0.0,
-    flatShading: true,
     transparent: true,
-    opacity: 0.65,
+    opacity: 0.62,
+    depthWrite: false,
   });
   const cloudInst = new THREE.InstancedMesh(cloudGeo, cloudMat, cloudCount);
   const cloudDummy = new THREE.Object3D();
   const cloudRand = seededRand(503);
-  for (let i = 0; i < cloudCount; i++) {
-    const clusterAngle = (Math.floor(i / 3) / 11) * Math.PI * 2 + (cloudRand() - 0.5) * 0.2;
-    const clusterDist = 90 + (i % 4) * 28;
-    cloudDummy.position.set(
-      Math.cos(clusterAngle) * clusterDist + (cloudRand() - 0.5) * 14,
-      56 + cloudRand() * 18,
-      Math.sin(clusterAngle) * clusterDist + (cloudRand() - 0.5) * 14,
-    );
-    const sx = 6 + cloudRand() * 9;
-    const sy = 2.4 + cloudRand() * 2.5;
-    cloudDummy.scale.set(sx, sy, sx * (0.7 + cloudRand() * 0.4));
-    cloudDummy.rotation.set(0, cloudRand() * Math.PI, 0);
-    cloudDummy.updateMatrix();
-    cloudInst.setMatrixAt(i, cloudDummy.matrix);
+  for (let c = 0; c < clusterCount; c++) {
+    const clusterAngle = (c / clusterCount) * Math.PI * 2 + (cloudRand() - 0.5) * 0.22;
+    const clusterDist = 92 + (c % 4) * 28;
+    const cx = Math.cos(clusterAngle) * clusterDist;
+    const cz = Math.sin(clusterAngle) * clusterDist;
+    const cy = 58 + cloudRand() * 18;
+    const baseRot = cloudRand() * Math.PI;
+    for (let p = 0; p < puffsPerCluster; p++) {
+      const idx = c * puffsPerCluster + p;
+      const ox = (p - 1.5) * 4.4 + (cloudRand() - 0.5) * 2.2;
+      const oz = (cloudRand() - 0.5) * 3.8;
+      const oy = p === 1 || p === 2 ? 0.9 : -0.4;
+      cloudDummy.position.set(
+        cx + ox * Math.cos(baseRot) - oz * Math.sin(baseRot),
+        cy + oy,
+        cz + ox * Math.sin(baseRot) + oz * Math.cos(baseRot),
+      );
+      const sx = 5.5 + cloudRand() * 4.8;
+      const sy = 1.9 + cloudRand() * 1.4;
+      cloudDummy.scale.set(sx, sy, sx * (0.72 + cloudRand() * 0.3));
+      cloudDummy.rotation.set(0, baseRot, 0);
+      cloudDummy.updateMatrix();
+      cloudInst.setMatrixAt(idx, cloudDummy.matrix);
+    }
   }
   cloudInst.computeBoundingSphere();
   root.add(cloudInst);
@@ -1235,6 +1403,8 @@ export function buildArenaMapScene(
   let floorMat: THREE.MeshStandardMaterial;
   let customFloorColorTex: THREE.Texture | null = null;
 
+  const surfaces = getRealSurfaceTextures(renderer);
+
   if (map.id === 'obsidian-foundry' && foundryPbr) {
     floorMat = new THREE.MeshStandardMaterial({
       map: foundryPbr.diff,
@@ -1255,13 +1425,13 @@ export function buildArenaMapScene(
       roughness: 0.76,
       metalness: 0.24,
     });
-  } else if ((map.id === 'helios-outpost' || map.id === 'oasis-temple') && canyonPbr) {
+  } else if ((map.id === 'helios-outpost' || map.id === 'oasis-temple' || map.id === 'dusty-highway') && canyonPbr) {
     floorMat = new THREE.MeshStandardMaterial({
       map: canyonPbr.diff,
       normalMap: canyonPbr.nor,
       normalScale: new THREE.Vector2(1.05, 1.05),
       roughnessMap: canyonPbr.rough,
-      color: map.id === 'oasis-temple' ? 0xc29361 : 0xb07c56,
+      color: map.id === 'oasis-temple' ? 0xc29361 : map.id === 'dusty-highway' ? 0xba7c4c : 0xb07c56,
       roughness: 0.92,
       metalness: 0.03,
     });
@@ -1275,18 +1445,56 @@ export function buildArenaMapScene(
       roughness: 0.62,
       metalness: 0.12,
     });
+  } else if (map.id === 'estate-garden' || map.id === 'pleasant-suburbs') {
+    const grassTex = surfaces.grassDiff ?? createStylizedBiomeFloorColor(map, renderer);
+    if (!surfaces.grassDiff) customFloorColorTex = grassTex as THREE.CanvasTexture;
+    floorMat = new THREE.MeshStandardMaterial({
+      map: grassTex,
+      normalMap: canyonPbr?.nor ?? null,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: canyonPbr?.rough ?? null,
+      color: surfaces.grassDiff ? 0xdde6d4 : 0xe2e8f0,
+      roughness: 0.92,
+      metalness: 0.02,
+    });
+  } else if (map.id === 'tilted-boulevard') {
+    floorMat = new THREE.MeshStandardMaterial({
+      map: surfaces.concreteDiff ?? surfaces.concretePlazaDiff,
+      bumpMap: surfaces.concretePlazaBump,
+      bumpScale: 0.035,
+      color: 0xdce2e8,
+      roughness: 0.86,
+      metalness: 0.06,
+    });
+  } else if (map.id === 'safehouse-manor') {
+    floorMat = new THREE.MeshStandardMaterial({
+      map: surfaces.woodPlankDiff,
+      bumpMap: surfaces.woodPlankBump,
+      bumpScale: 0.04,
+      color: 0xeadcd0,
+      roughness: 0.78,
+      metalness: 0.05,
+    });
+  } else if (map.id === 'zen-pagoda') {
+    floorMat = new THREE.MeshStandardMaterial({
+      map: surfaces.zenStoneDiff,
+      bumpMap: surfaces.zenStoneBump,
+      bumpScale: 0.04,
+      color: 0xe2e8f0,
+      roughness: 0.84,
+      metalness: 0.06,
+    });
   } else {
     customFloorColorTex = createStylizedBiomeFloorColor(map, renderer);
-    customFloorColorTex.repeat.set(floorSize / 4.2, floorSize / 4.2);
-    const reliefPbr = map.id === 'estate-garden' ? canyonPbr : metalPbr ?? canyonPbr;
+    const reliefPbr = canyonPbr ?? foundryPbr;
     floorMat = new THREE.MeshStandardMaterial({
       map: customFloorColorTex,
       normalMap: reliefPbr?.nor ?? null,
-      normalScale: new THREE.Vector2(0.65, 0.65),
+      normalScale: new THREE.Vector2(0.55, 0.55),
       roughnessMap: reliefPbr?.rough ?? null,
       color: 0xe2e8f0,
-      roughness: map.id === 'estate-garden' ? 0.9 : 0.8,
-      metalness: 0.06,
+      roughness: 0.84,
+      metalness: 0.05,
     });
   }
 
@@ -1299,35 +1507,50 @@ export function buildArenaMapScene(
   disposables.push(floorGeo, floorMat);
   if (customFloorColorTex) disposables.push(customFloorColorTex);
 
-  // Outer sculpted low-poly basin terrain
+  // Road network, zebra crosswalks & raised sidewalks for street/suburban/highway maps
+  buildRoadNetworkAndSidewalks(map, root, renderer, disposables, collidableMeshes, raycastColliders);
+
+  // Outer sculpted rolling basin terrain with tiled real-world biome textures
   const outerTerrainGeo = createLowPolyOuterTerrain(map);
+  const isGreenOuter = map.id === 'pleasant-suburbs' || map.id === 'estate-garden';
+  const isDesertOuter = map.id === 'dusty-highway' || map.id === 'helios-outpost' || map.id === 'oasis-temple';
   const outerTerrainMat = new THREE.MeshStandardMaterial({
+    map: isGreenOuter
+      ? surfaces.grassDiff ?? null
+      : isDesertOuter
+        ? canyonPbr?.diff ?? null
+        : map.id === 'tilted-boulevard'
+          ? surfaces.concreteDiff ?? null
+          : null,
+    normalMap: isDesertOuter || isGreenOuter ? canyonPbr?.nor ?? null : null,
+    normalScale: new THREE.Vector2(0.45, 0.45),
     vertexColors: true,
-    roughness: 0.9,
-    metalness: 0.05,
-    flatShading: true,
+    roughness: 0.92,
+    metalness: 0.04,
   });
   const outerTerrainMesh = new THREE.Mesh(outerTerrainGeo, outerTerrainMat);
   outerTerrainMesh.receiveShadow = true;
   root.add(outerTerrainMesh);
   disposables.push(outerTerrainGeo, outerTerrainMat);
 
-  // Center tactical arena court ring
-  const courtRingGeo = new THREE.RingGeometry(11.65, 12.1, 8);
-  courtRingGeo.rotateX(-Math.PI / 2);
-  const courtRingMat = new THREE.MeshBasicMaterial({
-    color: map.accentColor,
-    transparent: true,
-    opacity: 0.48,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
-  const courtRing = new THREE.Mesh(courtRingGeo, courtRingMat);
-  courtRing.position.y = 0.02;
-  courtRing.rotation.y = Math.PI / 8;
-  root.add(courtRing);
-  disposables.push(courtRingGeo, courtRingMat);
+  // Center tactical arena court ring (skip on street maps so crosswalks & roads stay crisp)
+  if (!map.roads || map.roads.length === 0) {
+    const courtRingGeo = new THREE.RingGeometry(11.65, 12.1, 8);
+    courtRingGeo.rotateX(-Math.PI / 2);
+    const courtRingMat = new THREE.MeshBasicMaterial({
+      color: map.accentColor,
+      transparent: true,
+      opacity: 0.48,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const courtRing = new THREE.Mesh(courtRingGeo, courtRingMat);
+    courtRing.position.y = 0.02;
+    courtRing.rotation.y = Math.PI / 8;
+    root.add(courtRing);
+    disposables.push(courtRingGeo, courtRingMat);
+  }
 
   // Contact AO & ambient particle textures
   const aoTex = createContactAoTexture();
@@ -1342,11 +1565,20 @@ export function buildArenaMapScene(
 
   // Shared PBR architectural materials (Pillar 1 + Pillar 2 crisp rim highlights)
   const structurePbr =
-    map.id === 'helios-outpost' || map.id === 'oasis-temple'
+    map.id === 'helios-outpost' ||
+    map.id === 'oasis-temple' ||
+    map.id === 'estate-garden' ||
+    map.id === 'safehouse-manor' ||
+    map.id === 'zen-pagoda' ||
+    map.id === 'tilted-boulevard' ||
+    map.id === 'pleasant-suburbs' ||
+    map.id === 'dusty-highway'
       ? canyonPbr
       : map.id === 'borealis-citadel'
         ? icePbr
-        : metalPbr ?? foundryPbr;
+        : map.id === 'obsidian-foundry'
+          ? foundryPbr ?? metalPbr
+          : metalPbr ?? foundryPbr;
 
   const steelMat = new THREE.MeshStandardMaterial({
     color: 0x475569,
@@ -1410,7 +1642,20 @@ export function buildArenaMapScene(
     steelBoxes: [],
     stanchions: [],
     aoPlanes: [],
+    paverBoxes: [],
   };
+
+  // Cardinal walkway pavers radiating from center courtyard for spatial scale & lane clarity
+  if (!map.roads || map.roads.length === 0) {
+    const stepDist = 5.4;
+    for (let s = 1; s * stepDist < map.halfExtent - 2.5; s++) {
+      const d = s * stepDist;
+      batches.paverBoxes.push({ px: d, py: 0.015, pz: 0, sx: 2.8, sy: 0.03, sz: 3.4 });
+      batches.paverBoxes.push({ px: -d, py: 0.015, pz: 0, sx: 2.8, sy: 0.03, sz: 3.4 });
+      batches.paverBoxes.push({ px: 0, py: 0.015, pz: d, sx: 3.4, sy: 0.03, sz: 2.8 });
+      batches.paverBoxes.push({ px: 0, py: 0.015, pz: -d, sx: 3.4, sy: 0.03, sz: 2.8 });
+    }
+  }
 
   for (const [cx, cz, cw, cd] of curbs) {
     const cg = createBeveledBoxGeometry(cw, curbHeight, cd, 0.14, 3.6);
@@ -1435,6 +1680,9 @@ export function buildArenaMapScene(
 
   // Faceted Low-Poly Perimeter Cliffs & Mountain Silhouettes
   const cliffColors: Record<MapId, number> = {
+    'tilted-boulevard': 0x475569,
+    'pleasant-suburbs': 0x2e5a36,
+    'dusty-highway': 0xa35832,
     'obsidian-foundry': 0x2c3340,
     'helios-outpost': 0xa35832,
     'borealis-citadel': 0x52657d,
@@ -1448,9 +1696,8 @@ export function buildArenaMapScene(
   const cliffColor = cliffColors[map.id] ?? 0x2c3340;
   const cliffMat = new THREE.MeshStandardMaterial({
     color: cliffColor,
-    roughness: 0.92,
-    metalness: 0.05,
-    flatShading: true,
+    roughness: 0.94,
+    metalness: 0.04,
   });
   disposables.push(cliffMat);
 
@@ -1463,29 +1710,31 @@ export function buildArenaMapScene(
 
   const dummy = new THREE.Object3D();
   const cColor = new THREE.Color();
-  for (let gIdx = 0; gIdx < cliffGeos.length; gIdx++) {
-    const count = 16;
-    const inst = new THREE.InstancedMesh(cliffGeos[gIdx], cliffMat, count);
-    for (let i = 0; i < count; i++) {
-      const idx = i * 3 + gIdx;
-      const angle = (idx / 48) * Math.PI * 2;
-      const dist = map.halfExtent + 28 + (idx % 4) * 14;
-      const sx = 10 + ((idx * 7) % 8);
-      const sy = 8 + ((idx * 11) % 13);
-      const sz = 10 + ((idx * 5) % 8);
-      dummy.position.set(Math.cos(angle) * dist, sy * 0.42, Math.sin(angle) * dist);
-      dummy.rotation.set(0, angle * 1.3 + gIdx, 0);
-      dummy.scale.set(sx, sy, sz);
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
-      cColor.set(cliffColor).offsetHSL(0, 0, ((idx % 5) - 2) * 0.04);
-      inst.setColorAt(i, cColor);
+  if (map.id !== 'tilted-boulevard' && map.id !== 'pleasant-suburbs') {
+    for (let gIdx = 0; gIdx < cliffGeos.length; gIdx++) {
+      const count = 16;
+      const inst = new THREE.InstancedMesh(cliffGeos[gIdx], cliffMat, count);
+      for (let i = 0; i < count; i++) {
+        const idx = i * 3 + gIdx;
+        const angle = (idx / 48) * Math.PI * 2;
+        const dist = map.halfExtent + 28 + (idx % 4) * 14;
+        const sx = 10 + ((idx * 7) % 8);
+        const sy = 8 + ((idx * 11) % 13);
+        const sz = 10 + ((idx * 5) % 8);
+        dummy.position.set(Math.cos(angle) * dist, sy * 0.42, Math.sin(angle) * dist);
+        dummy.rotation.set(0, angle * 1.3 + gIdx, 0);
+        dummy.scale.set(sx, sy, sz);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+        cColor.set(cliffColor).offsetHSL(0, 0, ((idx % 5) - 2) * 0.04);
+        inst.setColorAt(i, cColor);
+      }
+      inst.computeBoundingSphere();
+      root.add(inst);
     }
-    inst.computeBoundingSphere();
-    root.add(inst);
   }
 
-  addBiomeLowPolyScenery(map, root, disposables, map.accentColor);
+  addBiomeLowPolyScenery(map, root, renderer, disposables, map.accentColor);
 
   // Pillar 2 + Pillar 1: Structural Map Boxes with RoundedBoxGeometry + World-Scaled PBR
   const defaultBoxMat = new THREE.MeshStandardMaterial({
@@ -1499,19 +1748,54 @@ export function buildArenaMapScene(
   });
   disposables.push(defaultBoxMat);
 
+  const facadeAcc = createFacadeAccumulator();
   for (const b of map.boxes) {
     const useColorMap = !b.color && Boolean(structurePbr?.diff);
-    const mat = b.color
-      ? new THREE.MeshStandardMaterial({
-          normalMap: structurePbr?.nor ?? null,
-          normalScale: new THREE.Vector2(0.65, 0.65),
-          roughnessMap: structurePbr?.rough ?? null,
-          color: new THREE.Color(b.color).multiplyScalar(0.66),
-          roughness: b.kind === 'tower' ? 0.62 : 0.82,
-          metalness: b.kind === 'tower' ? 0.24 : 0.12,
-        })
-      : defaultBoxMat;
-    if (b.color) disposables.push(mat);
+    let mat: THREE.MeshStandardMaterial = defaultBoxMat;
+    if (b.facade === 'brick') {
+      const tintCol = new THREE.Color(b.color ?? '#8b3a2b').lerp(new THREE.Color(0xf8fafc), 0.56);
+      mat = new THREE.MeshStandardMaterial({
+        map: surfaces.brickDiff ?? null,
+        bumpMap: surfaces.brickBump,
+        bumpScale: 0.045,
+        roughnessMap: structurePbr?.rough ?? null,
+        color: surfaces.brickDiff ? tintCol : new THREE.Color(b.color ?? '#8b3a2b').multiplyScalar(0.84),
+        roughness: 0.88,
+        metalness: 0.06,
+      });
+      disposables.push(mat);
+    } else if (b.facade === 'suburban') {
+      const sidingTint = new THREE.Color(b.color ?? '#e2e8f0').lerp(new THREE.Color(0xf8fafc), 0.42);
+      mat = new THREE.MeshStandardMaterial({
+        map: surfaces.sidingDiff ?? surfaces.clapboardDiff,
+        bumpMap: surfaces.clapboardBump,
+        bumpScale: 0.036,
+        color: surfaces.sidingDiff ? sidingTint : new THREE.Color(b.color ?? '#e2e8f0').multiplyScalar(0.84),
+        roughness: 0.76,
+        metalness: 0.05,
+      });
+      disposables.push(mat);
+    } else if (b.facade === 'storefront' || b.facade === 'diner') {
+      mat = new THREE.MeshStandardMaterial({
+        map: surfaces.stuccoDiff,
+        bumpMap: surfaces.stuccoBump,
+        bumpScale: 0.032,
+        color: new THREE.Color(b.color ?? '#cbd5e1').multiplyScalar(0.82),
+        roughness: 0.78,
+        metalness: 0.08,
+      });
+      disposables.push(mat);
+    } else if (b.color) {
+      mat = new THREE.MeshStandardMaterial({
+        normalMap: structurePbr?.nor ?? null,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughnessMap: structurePbr?.rough ?? null,
+        color: new THREE.Color(b.color).multiplyScalar(b.facade ? 0.78 : 0.66),
+        roughness: b.kind === 'tower' ? 0.66 : 0.82,
+        metalness: b.kind === 'tower' ? 0.18 : 0.12,
+      });
+      disposables.push(mat);
+    }
 
     const geo = createBeveledBoxGeometry(b.w, b.h, b.d, 0.1, useColorMap ? 3.2 : 2.8);
     const mesh = new THREE.Mesh(geo, mat);
@@ -1525,6 +1809,7 @@ export function buildArenaMapScene(
 
     addArchitecturalDetail(
       b,
+      map.id,
       root,
       radarDishes,
       disposables,
@@ -1535,12 +1820,120 @@ export function buildArenaMapScene(
       darkMat,
       map.accentColor,
     );
+    buildBuildingFacadeAndRoof(b, root, renderer, disposables, facadeAcc, steelMat, darkMat);
+  }
+  flushFacadeAccumulator(facadeAcc, root, renderer, disposables);
+
+  // Ramps with Instanced Non-Slip Tread Cleats & Side Guardrails
+  const rampMat = new THREE.MeshStandardMaterial({
+    normalMap: structurePbr?.nor ?? null,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: structurePbr?.rough ?? null,
+    color: new THREE.Color(map.structureTint).multiplyScalar(0.66),
+    roughness: 0.78,
+    metalness: 0.16,
+  });
+  disposables.push(rampMat);
+  for (const r of map.ramps) {
+    const rampMesh = createRampMesh(r, rampMat);
+    root.add(rampMesh);
+    collidableMeshes.push(rampMesh);
+    raycastColliders.push(rampMesh);
+    disposables.push(rampMesh.geometry);
+
+    const rise = r.yHigh - r.yLow;
+    const isX = r.riseDir === '+x' || r.riseDir === '-x';
+    const run = isX ? r.w : r.d;
+    const span = isX ? r.d : r.w;
+    const slopeLen = Math.hypot(run, rise);
+    const slopeAngle = Math.atan2(rise, run);
+    const dirSign = r.riseDir === '+x' || r.riseDir === '+z' ? 1 : -1;
+    const stepCount = Math.max(4, Math.min(10, Math.floor(run / 0.85)));
+
+    for (let s = 1; s < stepCount; s++) {
+      const t = s / stepCount - 0.5;
+      const along = t * run * dirSign;
+      const cy = r.yLow + (s / stepCount) * rise + 0.03;
+      if (isX) {
+        batches.darkBoxes.push({
+          px: r.x + along,
+          py: cy,
+          pz: r.z,
+          sx: 0.18,
+          sy: 0.06,
+          sz: span * 0.88,
+          rz: dirSign * slopeAngle,
+        });
+      } else {
+        batches.darkBoxes.push({
+          px: r.x,
+          py: cy,
+          pz: r.z + along,
+          sx: span * 0.88,
+          sy: 0.06,
+          sz: 0.18,
+          rx: -dirSign * slopeAngle,
+        });
+      }
+    }
+
+    const railMidY = (r.yLow + r.yHigh) * 0.5 + 0.12;
+    if (isX) {
+      batches.steelBoxes.push({
+        px: r.x,
+        py: railMidY,
+        pz: r.z - span * 0.48,
+        sx: slopeLen,
+        sy: 0.14,
+        sz: 0.14,
+        rz: dirSign * slopeAngle,
+      });
+      batches.steelBoxes.push({
+        px: r.x,
+        py: railMidY,
+        pz: r.z + span * 0.48,
+        sx: slopeLen,
+        sy: 0.14,
+        sz: 0.14,
+        rz: dirSign * slopeAngle,
+      });
+    } else {
+      batches.steelBoxes.push({
+        px: r.x - span * 0.48,
+        py: railMidY,
+        pz: r.z,
+        sx: 0.14,
+        sy: 0.14,
+        sz: slopeLen,
+        rx: -dirSign * slopeAngle,
+      });
+      batches.steelBoxes.push({
+        px: r.x + span * 0.48,
+        py: railMidY,
+        pz: r.z,
+        sx: 0.14,
+        sy: 0.14,
+        sz: slopeLen,
+        rx: -dirSign * slopeAngle,
+      });
+    }
   }
 
-  // Pillar 5: Flush all repeated architectural boxes, stanchions, and AO decals into InstancedMeshes!
+  // Pillar 5: Flush all repeated architectural boxes, pavers, stanchions, and AO decals into InstancedMeshes!
+  const paverMat = new THREE.MeshStandardMaterial({
+    normalMap: structurePbr?.nor ?? null,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughnessMap: structurePbr?.rough ?? null,
+    color: new THREE.Color(map.structureTint).multiplyScalar(0.58),
+    roughness: 0.84,
+    metalness: map.id === 'obsidian-foundry' || map.id === 'neon-rooftop' || map.id === 'cyber-harbor' ? 0.34 : 0.08,
+  });
+  disposables.push(paverMat);
+
   flushBoxBatch(batches.trimBoxes, trimMat, root, disposables, false, false);
   flushBoxBatch(batches.darkBoxes, darkMat, root, disposables, true, true);
   flushBoxBatch(batches.steelBoxes, steelMat, root, disposables, true, true);
+  flushBoxBatch(batches.paverBoxes, paverMat, root, disposables, false, true);
 
   if (batches.stanchions.length > 0) {
     const stanchionGeo = new THREE.CylinderGeometry(0.18, 0.24, 1, 6);
@@ -1559,25 +1952,6 @@ export function buildArenaMapScene(
     disposables.push(stanchionGeo);
   }
 
-  // Faceted Ramps
-  const rampMat = new THREE.MeshStandardMaterial({
-    normalMap: structurePbr?.nor ?? null,
-    normalScale: new THREE.Vector2(0.55, 0.55),
-    roughnessMap: structurePbr?.rough ?? null,
-    color: new THREE.Color(map.structureTint).multiplyScalar(0.66),
-    roughness: 0.78,
-    metalness: 0.16,
-    flatShading: true,
-  });
-  disposables.push(rampMat);
-  for (const r of map.ramps) {
-    const rampMesh = createRampMesh(r, rampMat);
-    root.add(rampMesh);
-    collidableMeshes.push(rampMesh);
-    raycastColliders.push(rampMesh);
-    disposables.push(rampMesh.geometry);
-  }
-
   // Jump Pads
   const padBaseGeo = new THREE.CylinderGeometry(1.55, 1.88, 0.26, 8);
   const padRingGeo = new THREE.TorusGeometry(1.18, 0.11, 6, 16);
@@ -1588,7 +1962,6 @@ export function buildArenaMapScene(
     emissiveIntensity: 1.9,
     roughness: 0.18,
     metalness: 0.5,
-    flatShading: true,
   });
   disposables.push(padBaseGeo, padRingGeo, padCoreGeo, padGlowMat);
 
@@ -1617,13 +1990,11 @@ export function buildArenaMapScene(
     color: 0x94a3b8,
     roughness: 0.55,
     metalness: 0.35,
-    flatShading: true,
   });
   const fallbackBarrelMat = new THREE.MeshStandardMaterial({
     color: 0xc2410c,
     roughness: 0.45,
     metalness: 0.52,
-    flatShading: true,
   });
   const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
   disposables.push(fallbackCrateMat, fallbackBarrelMat, proxyMat);
@@ -1759,6 +2130,9 @@ export function buildArenaMapScene(
     }
   }
 
+  // Street vehicles, streetlamps, traffic signals, gas pumps, hydrants & mailboxes
+  buildStreetProps(map, root, disposables, collidableMeshes, raycastColliders, batches.aoPlanes);
+
   // Batch all ground contact AO decals into 1 InstancedMesh draw call
   if (batches.aoPlanes.length > 0) {
     const aoBaseGeo = new THREE.PlaneGeometry(1, 1);
@@ -1789,6 +2163,9 @@ export function buildArenaMapScene(
   const moteGeo = new THREE.BufferGeometry();
   moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
   const moteColors: Record<MapId, number> = {
+    'tilted-boulevard': 0xfde68a,
+    'pleasant-suburbs': 0xd9f99d,
+    'dusty-highway': 0xfdba74,
     'obsidian-foundry': 0xfdba74,
     'helios-outpost': 0xfde68a,
     'borealis-citadel': 0xe0f2fe,
@@ -1812,6 +2189,12 @@ export function buildArenaMapScene(
   root.add(ambientMotes);
   disposables.push(moteGeo, moteMat);
 
+  let tiltedAtmosphere: UrbanAtmosphereHandle | null = null;
+  if (map.id === 'tilted-boulevard') {
+    tiltedAtmosphere = buildTiltedBoulevardAtmosphere(map, root);
+    disposables.push(tiltedAtmosphere);
+  }
+
   scene.add(root);
 
   return {
@@ -1820,6 +2203,7 @@ export function buildArenaMapScene(
     jumpPadRings,
     radarDishes,
     ambientMotes,
+    tiltedAtmosphere,
     cloudLayer: cloudInst,
     skyMesh,
     relicGroup,

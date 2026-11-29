@@ -13,7 +13,14 @@ import {
   WeaponId,
 } from '../shared/types';
 import { WEAPON_ORDER, WEAPONS } from '../shared/weapons';
-import { assetRegistry, buildFirstPersonWeaponModel } from './assets';
+import {
+  assetRegistry,
+  buildFirstPersonWeaponModel,
+  buildThirdPersonWeaponMesh,
+  CharacterInstance,
+  FirstPersonWeaponRig,
+  updateSoldierTwoHandedPose,
+} from './assets';
 import { tacticalAudio } from './audio';
 import {
   buildArenaMapScene,
@@ -108,13 +115,17 @@ interface RemoteActorVisual {
   shadowDisc: THREE.Mesh;
   mixer: THREE.AnimationMixer | null;
   actions: { idle?: THREE.AnimationAction; walk?: THREE.AnimationAction; run?: THREE.AnimationAction };
+  characterInstance: CharacterInstance;
   targetPos: THREE.Vector3;
   targetYaw: number;
+  targetPitch: number;
   alive: boolean;
   hp: number;
   hurtFlashTimer: number;
   koTimer: number;
   speed: number;
+  fireRecoil: number;
+  tpMuzzleFlashTimer: number;
 }
 
 interface ParticleSlot {
@@ -192,7 +203,7 @@ export class ArenaEngine {
   private camera: THREE.PerspectiveCamera;
   private disposeEnv: () => void;
 
-  private currentMap: ArenaMapSpec = ARENA_MAPS['obsidian-foundry'];
+  private currentMap: ArenaMapSpec = ARENA_MAPS['tilted-boulevard'];
   private builtMap: BuiltArenaScene | null = null;
   private physicsWorld: ArenaPhysicsWorld | null = null;
 
@@ -240,6 +251,11 @@ export class ArenaEngine {
   private fireTriggerConsumed = false;
   private recoilPitch = 0;
   private recoilKickZ = 0;
+  private recoilRoll = 0;
+  private boltCycleTimer = 0;
+  private pumpCycleTimer = 0;
+  private drumAngle = 0;
+  private drumTargetAngle = 0;
   private hitmarkerKind: 'none' | 'hit' | 'crit' | 'kill' = 'none';
   private hitmarkerTimer = 0;
   private damageFlash = 0;
@@ -256,6 +272,11 @@ export class ArenaEngine {
   // First-person weapon rig & local third-person character rig
   private fpWeaponHolder = new THREE.Group();
   private fpWeaponMesh: THREE.Group | null = null;
+  private fpWeaponRig: FirstPersonWeaponRig | null = null;
+  private fpLeftArmBasePos = new THREE.Vector3();
+  private fpMagBasePos = new THREE.Vector3();
+  private fpBoltBasePos = new THREE.Vector3();
+  private fpPumpBaseZ = 0;
   private localTpRig: RemoteActorVisual | null = null;
   private muzzleLight = new THREE.PointLight(0xffb74d, 0, 12, 1.8);
   private muzzleFlashMesh: THREE.Mesh;
@@ -303,7 +324,7 @@ export class ArenaEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.78;
+    this.renderer.toneMappingExposure = 0.84;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -324,16 +345,29 @@ export class ArenaEngine {
     this.muzzleLight.position.set(0.22, -0.15, -0.9);
     this.camera.add(this.muzzleLight);
 
-    const flashGeo = new THREE.OctahedronGeometry(0.095, 0);
+    const flashGeo = new THREE.OctahedronGeometry(0.055, 0);
     const flashMat = new THREE.MeshBasicMaterial({
-      color: 0xfde047,
+      color: 0xfef08a,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
     this.muzzleFlashMesh = new THREE.Mesh(flashGeo, flashMat);
-    this.muzzleFlashMesh.position.set(0.24, -0.17, -1.04);
+    const finMat = new THREE.MeshBasicMaterial({
+      color: 0xf97316,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    const finGeoH = new THREE.PlaneGeometry(0.16, 0.045);
+    const finGeoV = new THREE.PlaneGeometry(0.045, 0.16);
+    const finH = new THREE.Mesh(finGeoH, finMat);
+    const finV = new THREE.Mesh(finGeoV, finMat);
+    this.muzzleFlashMesh.add(finH, finV);
+    this.muzzleFlashMesh.position.set(0.22, -0.16, -1.04);
     this.muzzleFlashMesh.visible = false;
     this.fpWeaponHolder.add(this.muzzleFlashMesh);
 
@@ -349,7 +383,7 @@ export class ArenaEngine {
       this.ssaoPass.minDistance = 0.002;
       this.ssaoPass.maxDistance = 0.075;
       this.composer.addPass(this.ssaoPass);
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.18, 0.25, 1.22);
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.14, 0.22, 1.24);
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(new OutputPass());
     }
@@ -407,7 +441,7 @@ export class ArenaEngine {
     const sp = this.currentMap.spawnPoints[0];
     this.moveState = createInitialMoveState(sp.x, sp.y, sp.z, sp.yaw);
 
-    this.loadMap('obsidian-foundry');
+    this.loadMap('tilted-boulevard');
     this.equipWeapon('pulse-carbine');
 
     if (!this.isSoftwareGl) {
@@ -561,7 +595,21 @@ export class ArenaEngine {
 
       actor.targetPos.set(p.x, p.y, p.z);
       actor.targetYaw = p.yaw;
+      actor.targetPitch = p.pitch ?? 0;
       actor.speed = Math.hypot(p.vx, p.vz);
+
+      if (actor.characterInstance.equippedWeaponId !== p.weaponId) {
+        const ci = actor.characterInstance;
+        if (ci.tpWeaponRoot) ci.gunAnchor.remove(ci.tpWeaponRoot);
+        const swapped = buildThirdPersonWeaponMesh(p.weaponId, ci.tintHex);
+        ci.gunAnchor.add(swapped.root);
+        ci.tpWeaponRoot = swapped.root;
+        ci.equippedWeaponId = p.weaponId;
+        ci.gripAnchor.position.copy(swapped.gripOffset);
+        ci.foregripAnchor.position.copy(swapped.foregripOffset);
+        ci.tpMuzzleFlash.position.copy(swapped.muzzleOffset);
+      }
+
       if (p.hp < actor.hp) {
         actor.hurtFlashTimer = 0.08;
       }
@@ -588,6 +636,13 @@ export class ArenaEngine {
     hitPoint?: [number, number, number],
   ): void {
     const spec = WEAPONS[weaponId] ?? WEAPONS['pulse-carbine'];
+    const shooterActor = this.remoteActors.get(shooterId);
+    if (shooterActor && shooterActor.alive) {
+      shooterActor.fireRecoil = 1.0;
+      shooterActor.tpMuzzleFlashTimer = 0.055;
+      shooterActor.characterInstance.tpMuzzleFlash.visible = true;
+      shooterActor.characterInstance.tpMuzzleFlash.rotation.z = Math.random() * Math.PI * 2;
+    }
     const end: [number, number, number] = hitPoint ?? [
       origin[0] + dir[0] * 45,
       origin[1] + dir[1] * 45,
@@ -732,16 +787,42 @@ export class ArenaEngine {
     this.weaponId = id;
     this.reloading = false;
     this.reloadTimer = 0;
+    this.boltCycleTimer = 0;
+    this.pumpCycleTimer = 0;
+    this.drumAngle = 0;
+    this.drumTargetAngle = 0;
     this.hudSyncAccum = 0.2;
 
     if (this.fpWeaponMesh) {
+      this.fpWeaponMesh.remove(this.muzzleFlashMesh);
       this.fpWeaponHolder.remove(this.fpWeaponMesh);
       this.fpWeaponMesh = null;
+      this.fpWeaponRig = null;
     }
-    const model = buildFirstPersonWeaponModel(id);
-    model.position.set(0.26, -0.24, -0.42);
-    this.fpWeaponHolder.add(model);
-    this.fpWeaponMesh = model;
+    const rig = buildFirstPersonWeaponModel(id);
+    rig.group.position.set(0.22, -0.21, -0.4);
+    rig.group.add(this.muzzleFlashMesh);
+    this.muzzleFlashMesh.position.copy(rig.muzzleLocalPos);
+    this.muzzleFlashMesh.visible = false;
+    this.fpWeaponHolder.add(rig.group);
+    this.fpWeaponMesh = rig.group;
+    this.fpWeaponRig = rig;
+    this.fpLeftArmBasePos.copy(rig.leftArmGroup.position);
+    if (rig.magPart) this.fpMagBasePos.copy(rig.magPart.position);
+    if (rig.boltPart) this.fpBoltBasePos.copy(rig.boltPart.position);
+    if (rig.pumpPart) this.fpPumpBaseZ = rig.pumpPart.position.z;
+
+    if (this.localTpRig && this.localTpRig.characterInstance.equippedWeaponId !== id) {
+      const ci = this.localTpRig.characterInstance;
+      if (ci.tpWeaponRoot) ci.gunAnchor.remove(ci.tpWeaponRoot);
+      const swapped = buildThirdPersonWeaponMesh(id, ci.tintHex);
+      ci.gunAnchor.add(swapped.root);
+      ci.tpWeaponRoot = swapped.root;
+      ci.equippedWeaponId = id;
+      ci.gripAnchor.position.copy(swapped.gripOffset);
+      ci.foregripAnchor.position.copy(swapped.foregripOffset);
+      ci.tpMuzzleFlash.position.copy(swapped.muzzleOffset);
+    }
   }
 
   public cycleWeapon(): void {
@@ -772,7 +853,7 @@ export class ArenaEngine {
       this.removeRemoteActor(this.localTpRig);
       this.localTpRig = null;
     }
-    const inst = assetRegistry.instantiateCharacter(this.localCharacterId, 0x06b6d4);
+    const inst = assetRegistry.instantiateCharacter(this.localCharacterId, 0x06b6d4, this.weaponId);
     const hitbox = new THREE.Mesh(
       new THREE.CylinderGeometry(0.45, 0.45, 1.85, 8),
       new THREE.MeshBasicMaterial({ visible: false }),
@@ -797,19 +878,23 @@ export class ArenaEngine {
       shadowDisc,
       mixer: inst.mixer,
       actions: inst.actions,
+      characterInstance: inst,
       targetPos: new THREE.Vector3(),
       targetYaw: 0,
+      targetPitch: 0,
       alive: true,
       hp: 100,
       hurtFlashTimer: 0,
       koTimer: 0,
       speed: 0,
+      fireRecoil: 0,
+      tpMuzzleFlashTimer: 0,
     };
   }
 
   private createRemoteActor(p: NetPlayerState): RemoteActorVisual {
     const tint = p.isBot ? 0xef4444 : 0x06b6d4;
-    const inst = assetRegistry.instantiateCharacter(p.characterId, tint);
+    const inst = assetRegistry.instantiateCharacter(p.characterId, tint, p.weaponId);
     inst.root.position.set(p.x, p.y, p.z);
     inst.root.rotation.y = p.yaw;
 
@@ -837,13 +922,17 @@ export class ArenaEngine {
       shadowDisc,
       mixer: inst.mixer,
       actions: inst.actions,
+      characterInstance: inst,
       targetPos: new THREE.Vector3(p.x, p.y, p.z),
       targetYaw: p.yaw,
+      targetPitch: p.pitch ?? 0,
       alive: p.alive,
       hp: p.hp,
       hurtFlashTimer: 0,
       koTimer: 0,
       speed: 0,
+      fireRecoil: 0,
+      tpMuzzleFlashTimer: 0,
     };
   }
 
@@ -1116,6 +1205,12 @@ export class ArenaEngine {
     tacticalAudio.playFire(this.weaponId);
     this.recoilPitch += spec.recoilPitch;
     this.recoilKickZ += spec.recoilKick;
+    this.recoilRoll += (Math.random() - 0.5) * 0.095;
+    this.boltCycleTimer = spec.id === 'pulse-carbine' ? 0.11 : spec.id === 'rail-rifle' ? 0.24 : 0;
+    this.pumpCycleTimer = spec.id === 'scatter-gun' ? 0.34 : 0;
+    if (spec.id === 'frag-launcher') {
+      this.drumTargetAngle += Math.PI / 3;
+    }
     this.weaponBloom = Math.min(0.032, this.weaponBloom + (spec.id === 'pulse-carbine' ? 0.004 : 0.009));
     this.trauma = Math.min(1, this.trauma + (spec.id === 'pulse-carbine' ? 0.12 : 0.26));
     this.muzzleLight.color.set(spec.color);
@@ -1123,7 +1218,15 @@ export class ArenaEngine {
     (this.muzzleFlashMesh.material as THREE.MeshBasicMaterial).color.set(spec.color);
     this.muzzleFlashMesh.visible = this.perspective === 'first-person';
     this.muzzleFlashMesh.rotation.z = Math.random() * Math.PI * 2;
+    this.muzzleFlashMesh.scale.setScalar(0.85 + Math.random() * 0.5);
     this.muzzleFlashTimer = 0.055;
+
+    if (this.localTpRig) {
+      this.localTpRig.fireRecoil = 1.0;
+      this.localTpRig.tpMuzzleFlashTimer = 0.055;
+      this.localTpRig.characterInstance.tpMuzzleFlash.visible = this.perspective === 'third-person';
+      this.localTpRig.characterInstance.tpMuzzleFlash.rotation.z = Math.random() * Math.PI * 2;
+    }
 
     // Raycast origin from camera center
     this.camera.getWorldPosition(_vec3A);
@@ -1139,6 +1242,27 @@ export class ArenaEngine {
       _vec3A.y + _vec3B.y * 0.72 - 0.14,
       _vec3A.z + _vec3B.z * 0.72 + _vec3D.z * rightOffset,
     ];
+
+    // Eject subtle glowing brass/energy casing to the right on ballistic shots
+    if (this.perspective === 'first-person' && (spec.id === 'pulse-carbine' || spec.id === 'scatter-gun')) {
+      const slot = this.particles[this.particleCursor];
+      this.particleCursor = (this.particleCursor + 1) % this.MAX_PARTICLES;
+      slot.active = true;
+      slot.x = _vec3A.x + _vec3B.x * 0.48 + _vec3D.x * (rightOffset + 0.08);
+      slot.y = _vec3A.y + _vec3B.y * 0.48 - 0.18;
+      slot.z = _vec3A.z + _vec3B.z * 0.48 + _vec3D.z * (rightOffset + 0.08);
+      slot.vx = _vec3D.x * (3.2 + Math.random() * 1.4);
+      slot.vy = 2.6 + Math.random() * 1.1;
+      slot.vz = _vec3D.z * (3.2 + Math.random() * 1.4);
+      slot.maxLife = 0.28;
+      slot.life = 0.28;
+      slot.scale = 0.45;
+      slot.color.setHex(spec.id === 'scatter-gun' ? 0xf97316 : 0xfbbf24);
+      this.particleMesh.setColorAt(this.particleCursor, slot.color);
+      if (this.particleMesh.instanceColor) {
+        this.particleMesh.instanceColor.needsUpdate = true;
+      }
+    }
 
     if (spec.projectileSpeed > 0 && this.physicsWorld) {
       const proj = spawnPhysicsProjectile(
@@ -1277,6 +1401,9 @@ export class ArenaEngine {
       }
       if (this.builtMap.ambientMotes) {
         this.builtMap.ambientMotes.rotation.y += dt * 0.03;
+      }
+      if (this.builtMap.tiltedAtmosphere) {
+        this.builtMap.tiltedAtmosphere.update(dt, t, this.scene);
       }
       if (this.builtMap.cloudLayer) {
         this.builtMap.cloudLayer.rotation.y += dt * 0.006;
@@ -1551,10 +1678,14 @@ export class ArenaEngine {
         ? Math.sin(this.moveState.strideDistance * 1.9) * 0.045 * Math.min(1, speed / 9)
         : 0;
 
-    // Decay recoil springs
+    // Decay recoil springs & mechanical cycling timers
     const recDecay = Math.exp(-14 * dt);
     this.recoilPitch *= recDecay;
     this.recoilKickZ *= recDecay;
+    this.recoilRoll *= recDecay;
+    if (this.boltCycleTimer > 0) this.boltCycleTimer = Math.max(0, this.boltCycleTimer - dt);
+    if (this.pumpCycleTimer > 0) this.pumpCycleTimer = Math.max(0, this.pumpCycleTimer - dt);
+    this.drumAngle = THREE.MathUtils.damp(this.drumAngle, this.drumTargetAngle, 18, dt);
 
     const shakeMag = this.trauma * this.trauma * 0.045;
     const shakeX = (Math.random() - 0.5) * shakeMag;
@@ -1580,16 +1711,61 @@ export class ArenaEngine {
       this.camera.rotation.x = Math.max(-1.45, Math.min(1.45, this.moveState.pitch + this.recoilPitch));
       this.camera.rotation.z = this.moveState.sliding ? -0.05 : 0;
 
-      // Weapon viewmodel sway & recoil
-      if (this.fpWeaponMesh) {
-        const swayX = Math.cos(this.moveState.strideDistance * 0.95) * 0.012 * Math.min(1, speed / 9);
-        const swayY = Math.abs(bob) * 0.4;
-        const targetX = this.adsHeld ? 0.04 : 0.26;
-        const targetY = this.adsHeld ? -0.17 : -0.24;
+      // First-person two-handed viewmodel sway, sprint cant, shooting recoil, mechanical action, & reload
+      if (this.fpWeaponMesh && this.fpWeaponRig) {
+        const swayX = Math.cos(this.moveState.strideDistance * 0.95) * 0.014 * Math.min(1, speed / 9);
+        const swayY = Math.abs(bob) * 0.45;
+        const reloadFrac = this.reloading
+          ? 1 - Math.max(0, this.reloadTimer) / Math.max(0.1, WEAPONS[this.weaponId].reloadTime)
+          : 0;
+        const reloadCurve = this.reloading ? Math.sin(reloadFrac * Math.PI) : 0;
+        const sprintTilt = this.sprinting && !this.adsHeld && !this.reloading ? 1 : 0;
+
+        const targetX = (this.adsHeld ? 0.04 : 0.22) - reloadCurve * 0.05 - sprintTilt * 0.04;
+        const targetY = (this.adsHeld ? -0.16 : -0.21) - reloadCurve * 0.085 - sprintTilt * 0.045;
         this.fpWeaponMesh.position.x = THREE.MathUtils.damp(this.fpWeaponMesh.position.x, targetX + swayX, 16, dt);
         this.fpWeaponMesh.position.y = THREE.MathUtils.damp(this.fpWeaponMesh.position.y, targetY - swayY, 16, dt);
-        this.fpWeaponMesh.position.z = -0.42 + this.recoilKickZ;
-        this.fpWeaponMesh.rotation.x = this.recoilPitch * 1.8;
+        this.fpWeaponMesh.position.z = -0.4 + this.recoilKickZ + reloadCurve * 0.04;
+        this.fpWeaponMesh.rotation.x = this.recoilPitch * 2.1 - reloadCurve * 0.34 - sprintTilt * 0.14;
+        this.fpWeaponMesh.rotation.y = THREE.MathUtils.damp(
+          this.fpWeaponMesh.rotation.y,
+          sprintTilt * 0.38 + reloadCurve * 0.28,
+          12,
+          dt,
+        );
+        this.fpWeaponMesh.rotation.z = this.recoilRoll + reloadCurve * 0.46 + sprintTilt * 0.18;
+
+        // Mechanical firing sub-animations
+        const rig = this.fpWeaponRig;
+        if (rig.boltPart) {
+          const boltPulse =
+            this.boltCycleTimer > 0
+              ? Math.sin((this.boltCycleTimer / (this.weaponId === 'rail-rifle' ? 0.24 : 0.11)) * Math.PI)
+              : 0;
+          if (this.weaponId === 'rail-rifle') {
+            rig.boltPart.position.y = this.fpBoltBasePos.y + boltPulse * 0.022;
+          } else {
+            rig.boltPart.position.z = this.fpBoltBasePos.z + boltPulse * 0.075;
+          }
+        }
+        if (rig.pumpPart) {
+          const pumpPull =
+            this.pumpCycleTimer > 0 ? Math.sin((this.pumpCycleTimer / 0.34) * Math.PI) * 0.09 : 0;
+          rig.pumpPart.position.z = this.fpPumpBaseZ + pumpPull;
+          rig.leftArmGroup.position.z = this.fpLeftArmBasePos.z + pumpPull;
+        } else {
+          rig.leftArmGroup.position.set(
+            this.fpLeftArmBasePos.x - reloadCurve * 0.04,
+            this.fpLeftArmBasePos.y - reloadCurve * 0.12,
+            this.fpLeftArmBasePos.z + reloadCurve * 0.08,
+          );
+        }
+        if (rig.drumPart) {
+          rig.drumPart.rotation.z = this.drumAngle;
+        }
+        if (rig.magPart) {
+          rig.magPart.position.y = this.fpMagBasePos.y - reloadCurve * 0.18;
+        }
       }
     } else {
       // Third-Person Unreal Over-the-Shoulder Rig with wall pull-in
@@ -1642,6 +1818,7 @@ export class ArenaEngine {
       if (this.localTpRig) {
         this.localTpRig.root.position.set(this.moveState.x, this.moveState.y, this.moveState.z);
         this.localTpRig.root.rotation.y = this.moveState.yaw;
+        this.localTpRig.targetPitch = this.moveState.pitch;
         this.localTpRig.root.visible = this.localAlive;
         this.driveActorAnimation(this.localTpRig, speed, dt);
       }
@@ -1649,31 +1826,51 @@ export class ArenaEngine {
   }
 
   private driveActorAnimation(actor: RemoteActorVisual, speed: number, dt: number): void {
-    if (!actor.mixer) return;
-    actor.mixer.update(dt);
-    const { idle, walk, run } = actor.actions;
-    if (!idle) return;
-
-    if (speed < 0.6) {
-      idle.setEffectiveWeight(1);
-      walk?.setEffectiveWeight(0);
-      run?.setEffectiveWeight(0);
-    } else if (speed < 9.5) {
-      const t = Math.min(1, speed / 7);
-      idle.setEffectiveWeight(1 - t);
-      walk?.setEffectiveWeight(t);
-      run?.setEffectiveWeight(0);
-    } else {
-      idle.setEffectiveWeight(0);
-      walk?.setEffectiveWeight(0.25);
-      run?.setEffectiveWeight(0.75);
+    if (actor.fireRecoil > 0) {
+      actor.fireRecoil = Math.max(0, actor.fireRecoil * Math.exp(-15 * dt) - dt * 0.8);
     }
+    if (actor.tpMuzzleFlashTimer > 0) {
+      actor.tpMuzzleFlashTimer = Math.max(0, actor.tpMuzzleFlashTimer - dt);
+      if (actor.tpMuzzleFlashTimer === 0) {
+        actor.characterInstance.tpMuzzleFlash.visible = false;
+      }
+    }
+
+    if (actor.mixer) {
+      actor.mixer.update(dt);
+      const { idle, walk, run } = actor.actions;
+      if (idle) {
+        if (speed < 0.6) {
+          idle.setEffectiveWeight(1);
+          walk?.setEffectiveWeight(0);
+          run?.setEffectiveWeight(0);
+        } else if (speed < 9.5) {
+          const t = Math.min(1, speed / 7);
+          idle.setEffectiveWeight(1 - t);
+          walk?.setEffectiveWeight(t);
+          run?.setEffectiveWeight(0);
+        } else {
+          idle.setEffectiveWeight(0);
+          walk?.setEffectiveWeight(0.25);
+          run?.setEffectiveWeight(0.75);
+        }
+      }
+    }
+
+    updateSoldierTwoHandedPose(
+      actor.characterInstance,
+      actor.targetPitch,
+      actor.fireRecoil,
+      speed,
+      this.clock.elapsedTime,
+    );
   }
 
   private updateRemoteActors(dt: number): void {
     const smooth = 1 - Math.exp(-15 * dt);
     for (const actor of this.remoteActors.values()) {
       if (!actor.alive) {
+        actor.characterInstance.tpMuzzleFlash.visible = false;
         if (actor.koTimer > 0) {
           actor.koTimer = Math.max(0, actor.koTimer - dt);
           actor.root.rotation.x = THREE.MathUtils.damp(actor.root.rotation.x, -Math.PI * 0.45, 14, dt);
@@ -1780,8 +1977,13 @@ export class ArenaEngine {
 
     this.particleMesh.geometry.dispose();
     (this.particleMesh.material as THREE.Material).dispose();
-    this.muzzleFlashMesh.geometry.dispose();
-    (this.muzzleFlashMesh.material as THREE.Material).dispose();
+    this.muzzleFlashMesh.traverse((child) => {
+      const m = child as THREE.Mesh;
+      if (m.isMesh) {
+        m.geometry.dispose();
+        (m.material as THREE.Material).dispose();
+      }
+    });
     this.contactShadowGeo.dispose();
     this.contactShadowMat.dispose();
     this.contactShadowTex.dispose();

@@ -12,12 +12,18 @@ import {
   hasLineOfSight,
 } from './botAi';
 
-test('ArenaGameServer seeds 9 distinct maps and creates custom rooms', () => {
+test('ArenaGameServer seeds 12 distinct maps and creates custom rooms', () => {
   const srv = new ArenaGameServer();
   const initial = srv.listRooms();
-  assert.equal(initial.length, 9);
+  assert.equal(initial.length, 12);
   const maps = new Set(initial.map((r) => r.mapId));
-  assert.equal(maps.size, 9);
+  assert.equal(maps.size, 12);
+
+  for (const id of ['tilted-boulevard', 'pleasant-suburbs', 'dusty-highway'] as const) {
+    const spec = ARENA_MAPS[id];
+    assert.ok((spec.roads?.length ?? 0) >= 3, `${id} should define road network`);
+    assert.ok((spec.streetProps?.length ?? 0) >= 8, `${id} should define street props`);
+  }
 
   const custom = srv.createRoom({
     name: 'West Coast Skirmish',
@@ -29,7 +35,7 @@ test('ArenaGameServer seeds 9 distinct maps and creates custom rooms', () => {
   assert.equal(custom.name, 'West Coast Skirmish');
   assert.equal(custom.mapId, 'borealis-citadel');
   assert.equal(custom.scoreLimit, 20);
-  assert.equal(srv.listRooms().length, 10);
+  assert.equal(srv.listRooms().length, 13);
   srv.dispose();
 });
 
