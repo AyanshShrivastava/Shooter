@@ -379,9 +379,9 @@ export class ArenaEngine {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.ssaoPass = new SSAOPass(this.scene, this.camera, w, h, 16);
-      this.ssaoPass.kernelRadius = 0.6;
+      this.ssaoPass.kernelRadius = 0.85;
       this.ssaoPass.minDistance = 0.002;
-      this.ssaoPass.maxDistance = 0.075;
+      this.ssaoPass.maxDistance = 0.14;
       this.composer.addPass(this.ssaoPass);
       this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.14, 0.22, 1.24);
       this.composer.addPass(this.bloomPass);
@@ -392,7 +392,7 @@ export class ArenaEngine {
     this.contactShadowMat = new THREE.MeshBasicMaterial({
       map: this.contactShadowTex,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.68,
       depthWrite: false,
     });
 
@@ -423,7 +423,7 @@ export class ArenaEngine {
     this.scene.add(this.particleMesh);
 
     // Pooled tracers
-    const tGeo = new THREE.CylinderGeometry(0.035, 0.035, 1, 6);
+    const tGeo = new THREE.CylinderGeometry(0.012, 0.012, 1, 6);
     tGeo.rotateX(Math.PI / 2);
     for (let i = 0; i < 12; i++) {
       const tMat = new THREE.MeshBasicMaterial({
@@ -1162,6 +1162,13 @@ export class ArenaEngine {
     const slot = this.tracers.find((t) => t.life <= 0) ?? this.tracers[0];
     _tracerStart.set(origin[0], origin[1], origin[2]);
     _tracerEnd.set(end[0], end[1], end[2]);
+    if (_tracerEnd.distanceTo(this.camera.position) < 0.65) {
+      _vec3C.copy(_tracerEnd).sub(_tracerStart);
+      const len = _vec3C.length();
+      if (len > 0.7) {
+        _tracerEnd.copy(_tracerStart).addScaledVector(_vec3C, (len - 0.65) / len);
+      }
+    }
     const dist = _tracerStart.distanceTo(_tracerEnd);
     if (dist < 0.2) return;
 
@@ -1170,9 +1177,9 @@ export class ArenaEngine {
     slot.mesh.scale.set(1, 1, dist);
     const mat = slot.mesh.material as THREE.MeshBasicMaterial;
     mat.color.set(colorHex);
-    mat.opacity = 0.85;
+    mat.opacity = 0.58;
     slot.mesh.visible = true;
-    slot.maxLife = 0.11;
+    slot.maxLife = 0.075;
     slot.life = slot.maxLife;
   }
 

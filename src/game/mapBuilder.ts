@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ArenaMapSpec, MapBox, MapRamp } from '../shared/maps';
 import { MapId } from '../shared/types';
 import { assetRegistry } from './assets';
@@ -19,6 +20,27 @@ import {
   UrbanAtmosphereHandle,
 } from './atmosphericParticles';
 import { getRealSurfaceTextures, preloadRealSurfaceTextures } from './realMaterials';
+
+function createBotanicalClusterGeo(width: number, height: number): THREE.BufferGeometry {
+  const planes: THREE.BufferGeometry[] = [];
+  const configs: Array<{ ry: number; rx: number; rz: number; ty: number; sx: number; sy: number }> = [
+    { ry: 0, rx: 0.1, rz: 0.06, ty: 0, sx: 1, sy: 1 },
+    { ry: Math.PI / 3, rx: -0.12, rz: -0.05, ty: 0.03 * height, sx: 0.96, sy: 0.98 },
+    { ry: -Math.PI / 3, rx: 0.12, rz: 0.05, ty: -0.02 * height, sx: 0.96, sy: 0.98 },
+    { ry: 0.52, rx: -Math.PI * 0.34, rz: 0, ty: 0.14 * height, sx: 0.88, sy: 0.86 },
+  ];
+  for (const cfg of configs) {
+    const p = new THREE.PlaneGeometry(width * cfg.sx, height * cfg.sy);
+    if (cfg.rx !== 0) p.rotateX(cfg.rx);
+    if (cfg.rz !== 0) p.rotateZ(cfg.rz);
+    if (cfg.ry !== 0) p.rotateY(cfg.ry);
+    if (cfg.ty !== 0) p.translate(0, cfg.ty, 0);
+    planes.push(p);
+  }
+  const merged = mergeGeometries(planes, false);
+  planes.forEach((p) => p.dispose());
+  return merged;
+}
 
 export type PbrSetKey = 'foundry_floor' | 'metal_panel' | 'canyon_sand' | 'arctic_ice';
 
@@ -580,7 +602,7 @@ export function setupSceneEnvironment(
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = pmrem.fromScene(envScene, 0.04).texture;
   scene.environment = envTex;
-  scene.environmentIntensity = 0.62;
+  scene.environmentIntensity = 0.48;
 
   pmrem.dispose();
   sky.geometry.dispose();
@@ -936,7 +958,13 @@ function addBiomeLowPolyScenery(
   } else if (map.id === 'estate-garden') {
     const treeCount = 30;
     const trunkGeo = new THREE.CylinderGeometry(0.2, 0.32, 2.2, 10);
-    const trunkMat = new THREE.MeshStandardMaterial({ map: surfaces.barkDiff, color: 0x8a6d56, roughness: 0.92 });
+    const trunkMat = new THREE.MeshStandardMaterial({
+      map: surfaces.barkDiff,
+      normalMap: surfaces.barkNor,
+      normalScale: new THREE.Vector2(1.3, 1.3),
+      color: 0x8a6d56,
+      roughness: 0.92,
+    });
     const cypressGeo = new THREE.ConeGeometry(1.35, 6.2, 12);
     const cypressMat = new THREE.MeshStandardMaterial({ map: surfaces.foliageLeafDiff, color: 0x3b6e4a, roughness: 0.86 });
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
@@ -964,17 +992,26 @@ function addBiomeLowPolyScenery(
     disposables.push(trunkGeo, trunkMat, cypressGeo, cypressMat);
 
     const bushCount = 36;
-    const bushGeo = new THREE.SphereGeometry(0.95, 10, 8);
-    const bushMat = new THREE.MeshStandardMaterial({ map: surfaces.foliageLeafDiff, color: 0xffffff, roughness: 0.88 });
+    const bushGeo = createBotanicalClusterGeo(1.75, 1.65);
+    const bushMat = new THREE.MeshStandardMaterial({
+      map: surfaces.foliageCardDiff,
+      normalMap: surfaces.foliageCardNor,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: surfaces.foliageCardRough,
+      color: 0xffffff,
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.68,
+    });
     const bushes = new THREE.InstancedMesh(bushGeo, bushMat, bushCount);
-    const bushColors = [0xdb2777, 0xf43f5e, 0xf59e0b, 0x22c55e, 0x38bdf8, 0xe2e8f0];
+    const bushColors = [0xf4fae4, 0xdcedb4, 0xfb7185, 0xfbbf24, 0x9bd464, 0xe8f5ca];
     for (let i = 0; i < bushCount; i++) {
       const angle = (i / bushCount) * Math.PI * 2;
       const dist = map.halfExtent + 4 + rand() * 12;
-      const bs = 0.75 + rand() * 0.65;
-      dummy.position.set(Math.cos(angle) * dist, 0.75 * bs, Math.sin(angle) * dist);
-      dummy.rotation.set(rand() * Math.PI, rand() * Math.PI, 0);
-      dummy.scale.set(bs * (0.9 + rand() * 0.3), bs, bs * (0.9 + rand() * 0.3));
+      const bs = 0.78 + rand() * 0.62;
+      dummy.position.set(Math.cos(angle) * dist, 0.72 * bs, Math.sin(angle) * dist);
+      dummy.rotation.set((rand() - 0.5) * 0.18, rand() * Math.PI, (rand() - 0.5) * 0.18);
+      dummy.scale.set(bs, bs, bs);
       dummy.updateMatrix();
       bushes.setMatrixAt(i, dummy.matrix);
       bushes.setColorAt(i, tint.setHex(bushColors[i % bushColors.length]));
@@ -1161,13 +1198,28 @@ function addBiomeLowPolyScenery(
     // Autumn Maple & Sakura trees + Crimson Torii Perimeter Pillars
     const treeCount = 32;
     const trunkGeo = new THREE.CylinderGeometry(0.24, 0.42, 3.0, 10);
-    const trunkMat = new THREE.MeshStandardMaterial({ map: surfaces.barkDiff, color: 0x7c5840, roughness: 0.92 });
-    const crownGeo = new THREE.SphereGeometry(2.05, 10, 8);
-    const crownMat = new THREE.MeshStandardMaterial({ map: surfaces.foliageLeafDiff, color: 0xffffff, roughness: 0.82 });
+    const trunkMat = new THREE.MeshStandardMaterial({
+      map: surfaces.barkDiff,
+      normalMap: surfaces.barkNor,
+      normalScale: new THREE.Vector2(1.3, 1.3),
+      color: 0x7c5840,
+      roughness: 0.92,
+    });
+    const crownGeo = createBotanicalClusterGeo(3.6, 3.2);
+    const crownMat = new THREE.MeshStandardMaterial({
+      map: surfaces.foliageCardDiff,
+      normalMap: surfaces.foliageCardNor,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: surfaces.foliageCardRough,
+      color: 0xffffff,
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.72,
+    });
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
-    const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treeCount);
+    const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treeCount * 2);
     const tint = new THREE.Color();
-    const autumnPalette = [0xf43f5e, 0xea580c, 0xfb7185, 0xd97706];
+    const autumnPalette = [0xfda4af, 0xfb7185, 0xf97316, 0xfbbf24];
     for (let i = 0; i < treeCount; i++) {
       const a = (i / treeCount) * Math.PI * 2 + (rand() - 0.5) * 0.14;
       const dist = map.halfExtent + 8 + rand() * 22;
@@ -1178,11 +1230,20 @@ function addBiomeLowPolyScenery(
       dummy.updateMatrix();
       trunks.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(Math.cos(a) * dist, 3.8 * s, Math.sin(a) * dist);
-      dummy.scale.set(s * 1.15, s * 0.85, s * 1.15);
+      const col = tint.setHex(autumnPalette[i % autumnPalette.length]);
+      dummy.position.set(Math.cos(a) * dist, 3.7 * s, Math.sin(a) * dist);
+      dummy.rotation.set((rand() - 0.5) * 0.2, rand() * Math.PI, 0);
+      dummy.scale.set(s * 1.12, s * 0.92, s * 1.12);
       dummy.updateMatrix();
-      crowns.setMatrixAt(i, dummy.matrix);
-      crowns.setColorAt(i, tint.setHex(autumnPalette[i % autumnPalette.length]));
+      crowns.setMatrixAt(i * 2, dummy.matrix);
+      crowns.setColorAt(i * 2, col);
+
+      dummy.position.set(Math.cos(a) * dist + 0.55 * s, 4.35 * s, Math.sin(a) * dist - 0.45 * s);
+      dummy.rotation.set((rand() - 0.5) * 0.2, rand() * Math.PI, 0);
+      dummy.scale.set(s * 0.85, s * 0.78, s * 0.85);
+      dummy.updateMatrix();
+      crowns.setMatrixAt(i * 2 + 1, dummy.matrix);
+      crowns.setColorAt(i * 2 + 1, col);
     }
     trunks.computeBoundingSphere();
     crowns.computeBoundingSphere();
@@ -1398,7 +1459,8 @@ export function buildArenaMapScene(
   const floorSize = (map.halfExtent + 3.5) * 2;
   const floorGeo = new THREE.PlaneGeometry(floorSize, floorSize);
   floorGeo.rotateX(-Math.PI / 2);
-  scalePlaneUVs(floorGeo, floorSize, floorSize, 4.2);
+  const floorTileUnit = map.id === 'estate-garden' || map.id === 'pleasant-suburbs' ? 2.8 : 4.0;
+  scalePlaneUVs(floorGeo, floorSize, floorSize, floorTileUnit);
 
   let floorMat: THREE.MeshStandardMaterial;
   let customFloorColorTex: THREE.Texture | null = null;
@@ -1450,9 +1512,9 @@ export function buildArenaMapScene(
     if (!surfaces.grassDiff) customFloorColorTex = grassTex as THREE.CanvasTexture;
     floorMat = new THREE.MeshStandardMaterial({
       map: grassTex,
-      normalMap: canyonPbr?.nor ?? null,
-      normalScale: new THREE.Vector2(0.45, 0.45),
-      roughnessMap: canyonPbr?.rough ?? null,
+      normalMap: surfaces.grassNor,
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      roughnessMap: surfaces.grassRough,
       color: surfaces.grassDiff ? 0xdde6d4 : 0xe2e8f0,
       roughness: 0.92,
       metalness: 0.02,
@@ -1460,10 +1522,11 @@ export function buildArenaMapScene(
   } else if (map.id === 'tilted-boulevard') {
     floorMat = new THREE.MeshStandardMaterial({
       map: surfaces.concreteDiff ?? surfaces.concretePlazaDiff,
-      bumpMap: surfaces.concretePlazaBump,
-      bumpScale: 0.035,
+      normalMap: surfaces.concreteNor,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: surfaces.concreteRough,
       color: 0xdce2e8,
-      roughness: 0.86,
+      roughness: 0.88,
       metalness: 0.06,
     });
   } else if (map.id === 'safehouse-manor') {
@@ -1522,8 +1585,15 @@ export function buildArenaMapScene(
         : map.id === 'tilted-boulevard'
           ? surfaces.concreteDiff ?? null
           : null,
-    normalMap: isDesertOuter || isGreenOuter ? canyonPbr?.nor ?? null : null,
-    normalScale: new THREE.Vector2(0.45, 0.45),
+    normalMap: isGreenOuter
+      ? surfaces.grassNor
+      : isDesertOuter
+        ? canyonPbr?.nor ?? null
+        : map.id === 'tilted-boulevard'
+          ? surfaces.concreteNor
+          : null,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughnessMap: isGreenOuter ? surfaces.grassRough : map.id === 'tilted-boulevard' ? surfaces.concreteRough : null,
     vertexColors: true,
     roughness: 0.92,
     metalness: 0.04,
@@ -1559,7 +1629,7 @@ export function buildArenaMapScene(
     map: aoTex,
     transparent: true,
     depthWrite: false,
-    opacity: 0.68,
+    opacity: 0.78,
   });
   disposables.push(aoTex, moteTex, aoMat);
 
@@ -1756,9 +1826,9 @@ export function buildArenaMapScene(
       const tintCol = new THREE.Color(b.color ?? '#8b3a2b').lerp(new THREE.Color(0xf8fafc), 0.56);
       mat = new THREE.MeshStandardMaterial({
         map: surfaces.brickDiff ?? null,
-        bumpMap: surfaces.brickBump,
-        bumpScale: 0.045,
-        roughnessMap: structurePbr?.rough ?? null,
+        normalMap: surfaces.brickNor,
+        normalScale: new THREE.Vector2(0.95, 0.95),
+        roughnessMap: surfaces.brickRough,
         color: surfaces.brickDiff ? tintCol : new THREE.Color(b.color ?? '#8b3a2b').multiplyScalar(0.84),
         roughness: 0.88,
         metalness: 0.06,
@@ -1768,8 +1838,9 @@ export function buildArenaMapScene(
       const sidingTint = new THREE.Color(b.color ?? '#e2e8f0').lerp(new THREE.Color(0xf8fafc), 0.42);
       mat = new THREE.MeshStandardMaterial({
         map: surfaces.sidingDiff ?? surfaces.clapboardDiff,
-        bumpMap: surfaces.clapboardBump,
-        bumpScale: 0.036,
+        normalMap: surfaces.sidingNor,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        roughnessMap: surfaces.sidingRough,
         color: surfaces.sidingDiff ? sidingTint : new THREE.Color(b.color ?? '#e2e8f0').multiplyScalar(0.84),
         roughness: 0.76,
         metalness: 0.05,
@@ -1778,8 +1849,9 @@ export function buildArenaMapScene(
     } else if (b.facade === 'storefront' || b.facade === 'diner') {
       mat = new THREE.MeshStandardMaterial({
         map: surfaces.stuccoDiff,
-        bumpMap: surfaces.stuccoBump,
-        bumpScale: 0.032,
+        normalMap: surfaces.concreteNor,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughnessMap: surfaces.concreteRough,
         color: new THREE.Color(b.color ?? '#cbd5e1').multiplyScalar(0.82),
         roughness: 0.78,
         metalness: 0.08,
@@ -2131,7 +2203,7 @@ export function buildArenaMapScene(
   }
 
   // Street vehicles, streetlamps, traffic signals, gas pumps, hydrants & mailboxes
-  buildStreetProps(map, root, disposables, collidableMeshes, raycastColliders, batches.aoPlanes);
+  buildStreetProps(map, root, renderer, disposables, collidableMeshes, raycastColliders, batches.aoPlanes);
 
   // Batch all ground contact AO decals into 1 InstancedMesh draw call
   if (batches.aoPlanes.length > 0) {

@@ -11,6 +11,16 @@ export interface RealSurfaceTextures {
   grassDiff: THREE.Texture | null;
   concreteDiff: THREE.Texture | null;
   sidingDiff: THREE.Texture | null;
+  brickNor: THREE.Texture;
+  brickRough: THREE.Texture;
+  asphaltNor: THREE.Texture;
+  asphaltRough: THREE.Texture;
+  grassNor: THREE.Texture;
+  grassRough: THREE.Texture;
+  concreteNor: THREE.Texture;
+  concreteRough: THREE.Texture;
+  sidingNor: THREE.Texture;
+  sidingRough: THREE.Texture;
   brickBump: THREE.CanvasTexture;
   asphaltBump: THREE.CanvasTexture;
   clapboardDiff: THREE.CanvasTexture;
@@ -19,6 +29,8 @@ export interface RealSurfaceTextures {
   stuccoBump: THREE.CanvasTexture;
   shingleDiff: THREE.CanvasTexture;
   shingleBump: THREE.CanvasTexture;
+  shingleNor: THREE.CanvasTexture;
+  shingleRough: THREE.CanvasTexture;
   concretePlazaDiff: THREE.CanvasTexture;
   concretePlazaBump: THREE.CanvasTexture;
   sidewalkDiff: THREE.CanvasTexture;
@@ -28,7 +40,14 @@ export interface RealSurfaceTextures {
   zenStoneDiff: THREE.CanvasTexture;
   zenStoneBump: THREE.CanvasTexture;
   foliageLeafDiff: THREE.CanvasTexture;
+  foliageCardDiff: THREE.CanvasTexture;
+  foliageCardNor: THREE.CanvasTexture;
+  foliageCardRough: THREE.CanvasTexture;
   barkDiff: THREE.CanvasTexture;
+  barkNor: THREE.CanvasTexture;
+  soilDiff: THREE.CanvasTexture;
+  soilNor: THREE.CanvasTexture;
+  wireMeshDiff: THREE.CanvasTexture;
   skyscraperDiff: THREE.CanvasTexture;
   skyscraperRough: THREE.CanvasTexture;
   windowPaneDiff: THREE.CanvasTexture;
@@ -53,6 +72,122 @@ function makeRand(seed: number): () => number {
   };
 }
 
+function finalizeCanvasTex(
+  canvas: HTMLCanvasElement,
+  colorSpace: THREE.ColorSpace,
+  maxAniso: number,
+  repeatWrap = true,
+): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = colorSpace;
+  tex.wrapS = repeatWrap ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  tex.wrapT = repeatWrap ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  tex.anisotropy = Math.min(8, maxAniso);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates pixel-accurate seamless tangent-space Normal and Roughness DataTextures
+ * directly from any loaded photographic image or high-detail procedural canvas via 3x3 Sobel gradients.
+ */
+function deriveNormalAndRoughnessFromSource(
+  source: CanvasImageSource,
+  size: number,
+  strength: number,
+  roughBase: number,
+  roughVariance: number,
+  invertHeight: boolean,
+  maxAniso: number,
+  repeatWrap = true,
+): { nor: THREE.CanvasTexture; rough: THREE.CanvasTexture } {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.drawImage(source, 0, 0, size, size);
+  const src = ctx.getImageData(0, 0, size, size).data;
+
+  const height = new Float32Array(size * size);
+  for (let i = 0; i < size * size; i++) {
+    const o = i * 4;
+    const lum = (0.299 * src[o] + 0.587 * src[o + 1] + 0.114 * src[o + 2]) / 255;
+    height[i] = invertHeight ? 1 - lum : lum;
+  }
+
+  const norData = new Uint8Array(size * size * 4);
+  const roughData = new Uint8Array(size * size * 4);
+
+  const sampleH = (x: number, y: number): number => {
+    const wx = repeatWrap ? ((x % size) + size) % size : Math.max(0, Math.min(size - 1, x));
+    const wy = repeatWrap ? ((y % size) + size) % size : Math.max(0, Math.min(size - 1, y));
+    return height[wy * size + wx];
+  };
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const idx = y * size + x;
+      const o = idx * 4;
+
+      const tl = sampleH(x - 1, y - 1);
+      const tc = sampleH(x, y - 1);
+      const tr = sampleH(x + 1, y - 1);
+      const ml = sampleH(x - 1, y);
+      const mr = sampleH(x + 1, y);
+      const bl = sampleH(x - 1, y + 1);
+      const bc = sampleH(x, y + 1);
+      const br = sampleH(x + 1, y + 1);
+
+      const dx = (tr + 2 * mr + br - (tl + 2 * ml + bl)) * strength;
+      const dy = (bl + 2 * bc + br - (tl + 2 * tc + tr)) * strength;
+
+      let nx = -dx;
+      let ny = -dy;
+      let nz = 1.0;
+      const invLen = 1 / Math.hypot(nx, ny, nz);
+      nx *= invLen;
+      ny *= invLen;
+      nz *= invLen;
+
+      norData[o] = Math.round((nx * 0.5 + 0.5) * 255);
+      norData[o + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      norData[o + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      norData[o + 3] = 255;
+
+      // Crevices/pores (lower height) stay rougher; raised mineral/brick/leaf ridges catch specular highlights
+      const rVal = Math.max(0.08, Math.min(0.98, roughBase + (1 - height[idx]) * roughVariance));
+      const rb = Math.round(rVal * 255);
+      roughData[o] = rb;
+      roughData[o + 1] = rb;
+      roughData[o + 2] = rb;
+      roughData[o + 3] = 255;
+    }
+  }
+
+  const norCanvas = document.createElement('canvas');
+  norCanvas.width = size;
+  norCanvas.height = size;
+  norCanvas.getContext('2d')!.putImageData(
+    new ImageData(new Uint8ClampedArray(norData.buffer), size, size),
+    0,
+    0,
+  );
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  roughCanvas.getContext('2d')!.putImageData(
+    new ImageData(new Uint8ClampedArray(roughData.buffer), size, size),
+    0,
+    0,
+  );
+
+  return {
+    nor: finalizeCanvasTex(norCanvas, THREE.NoColorSpace, maxAniso, repeatWrap),
+    rough: finalizeCanvasTex(roughCanvas, THREE.NoColorSpace, maxAniso, repeatWrap),
+  };
+}
+
 function loadSeamlessImage(url: string, maxAniso: number): Promise<THREE.Texture | null> {
   return new Promise((resolve) => {
     imageLoader.load(
@@ -69,20 +204,6 @@ function loadSeamlessImage(url: string, maxAniso: number): Promise<THREE.Texture
       () => resolve(null),
     );
   });
-}
-
-function finalizeCanvasTex(
-  canvas: HTMLCanvasElement,
-  colorSpace: THREE.ColorSpace,
-  maxAniso: number,
-): THREE.CanvasTexture {
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = colorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = Math.min(8, maxAniso);
-  tex.needsUpdate = true;
-  return tex;
 }
 
 function createBrickBump(maxAniso: number): THREE.CanvasTexture {
@@ -119,10 +240,10 @@ function createAsphaltBump(maxAniso: number): THREE.CanvasTexture {
   ctx.fillStyle = '#808080';
   ctx.fillRect(0, 0, size, size);
   const rand = makeRand(202);
-  for (let i = 0; i < 6500; i++) {
-    const v = 60 + Math.floor(rand() * 145);
+  for (let i = 0; i < 18000; i++) {
+    const v = 96 + Math.floor(rand() * 72);
     ctx.fillStyle = `rgb(${v},${v},${v})`;
-    ctx.fillRect(rand() * size, rand() * size, 2, 2);
+    ctx.fillRect(rand() * size, rand() * size, 1, 1);
   }
   return finalizeCanvasTex(c, THREE.NoColorSpace, maxAniso);
 }
@@ -153,7 +274,6 @@ function createClapboardTextures(maxAniso: number): {
     ctxD.fillStyle = g;
     ctxD.fillRect(0, y, size, ph);
 
-    // Subtle horizontal wood grain streaks
     ctxD.fillStyle = 'rgba(0,0,0,0.035)';
     for (let k = 0; k < 6; k++) {
       ctxD.fillRect(rand() * size, y + rand() * ph, 40 + rand() * 120, 1.5);
@@ -191,18 +311,33 @@ function createStuccoTextures(maxAniso: number): {
   ctxB.fillStyle = '#9e9e9e';
   ctxB.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 4200; i++) {
+  for (let i = 0; i < 5600; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const v = 195 + Math.floor(rand() * 44);
+    const v = 190 + Math.floor(rand() * 48);
     ctxD.fillStyle = `rgb(${v},${v},${v})`;
     ctxD.fillRect(x, y, 3, 3);
-    const bv = 120 + Math.floor(rand() * 90);
+    const bv = 115 + Math.floor(rand() * 95);
     ctxB.fillStyle = `rgb(${bv},${bv},${bv})`;
     ctxB.fillRect(x, y, 2, 2);
   }
 
-  // Architectural precast concrete expansion seams & subtle panel variation
+  // Hairline plaster micro-cracks & weathering streaks
+  ctxD.strokeStyle = 'rgba(60, 56, 48, 0.24)';
+  ctxD.lineWidth = 1.2;
+  for (let c = 0; c < 18; c++) {
+    let cx = rand() * size;
+    let cy = rand() * size;
+    ctxD.beginPath();
+    ctxD.moveTo(cx, cy);
+    for (let s = 0; s < 6; s++) {
+      cx += (rand() - 0.5) * 26;
+      cy += (rand() - 0.5) * 26;
+      ctxD.lineTo(cx, cy);
+    }
+    ctxD.stroke();
+  }
+
   ctxD.strokeStyle = 'rgba(40, 45, 55, 0.34)';
   ctxD.lineWidth = 3;
   ctxB.strokeStyle = '#383838';
@@ -232,6 +367,8 @@ function createStuccoTextures(maxAniso: number): {
 function createShingleTextures(maxAniso: number): {
   diff: THREE.CanvasTexture;
   bump: THREE.CanvasTexture;
+  nor: THREE.CanvasTexture;
+  rough: THREE.CanvasTexture;
 } {
   const size = 512;
   const cDiff = document.createElement('canvas');
@@ -258,8 +395,7 @@ function createShingleTextures(maxAniso: number): {
       ctxD.fillStyle = `rgb(${base},${base + 5},${base + 12})`;
       ctxD.fillRect(col * cw + off + 1, r * rh + 1, cw - 2, rh - 2);
 
-      // Shadow line at shingle overlap bottom edge
-      ctxD.fillStyle = 'rgba(10,14,20,0.55)';
+      ctxD.fillStyle = 'rgba(10,14,20,0.58)';
       ctxD.fillRect(col * cw + off, r * rh + rh - 4, cw, 4);
 
       const bv = 140 + Math.floor(rand() * 65);
@@ -267,15 +403,17 @@ function createShingleTextures(maxAniso: number): {
       ctxB.fillRect(col * cw + off + 1, r * rh + 1, cw - 2, rh - 3);
     }
   }
-  // Fine slate granule speckle
-  for (let i = 0; i < 3200; i++) {
-    const v = 35 + Math.floor(rand() * 60);
-    ctxD.fillStyle = `rgba(${v},${v + 4},${v + 10},0.45)`;
+  for (let i = 0; i < 4200; i++) {
+    const v = 35 + Math.floor(rand() * 65);
+    ctxD.fillStyle = `rgba(${v},${v + 4},${v + 10},0.48)`;
     ctxD.fillRect(rand() * size, rand() * size, 2, 2);
   }
+  const derived = deriveNormalAndRoughnessFromSource(cBump, 512, 2.2, 0.72, 0.24, false, maxAniso);
   return {
     diff: finalizeCanvasTex(cDiff, THREE.SRGBColorSpace, maxAniso),
     bump: finalizeCanvasTex(cBump, THREE.NoColorSpace, maxAniso),
+    nor: derived.nor,
+    rough: derived.rough,
   };
 }
 
@@ -301,27 +439,28 @@ function createConcretePlazaTextures(maxAniso: number): {
   const ts = size / tiles;
   for (let r = 0; r < tiles; r++) {
     for (let col = 0; col < tiles; col++) {
-      const v = 104 + Math.floor((rand() - 0.5) * 14);
+      const v = 104 + Math.floor((rand() - 0.5) * 16);
       ctxD.fillStyle = `rgb(${v},${v + 4},${v + 10})`;
       ctxD.fillRect(col * ts + 2, r * ts + 2, ts - 4, ts - 4);
       ctxB.fillStyle = '#b4b4b4';
       ctxB.fillRect(col * ts + 2, r * ts + 2, ts - 4, ts - 4);
     }
   }
-  for (let i = 0; i < 4500; i++) {
+  for (let i = 0; i < 5500; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const v = 80 + Math.floor(rand() * 60);
-    ctxD.fillStyle = `rgba(${v},${v + 2},${v + 6},0.35)`;
+    const v = 76 + Math.floor(rand() * 64);
+    ctxD.fillStyle = `rgba(${v},${v + 2},${v + 6},0.38)`;
     ctxD.fillRect(x, y, 2, 2);
-    const bv = 110 + Math.floor(rand() * 80);
+    const bv = 105 + Math.floor(rand() * 85);
     ctxB.fillStyle = `rgb(${bv},${bv},${bv})`;
     ctxB.fillRect(x, y, 2, 2);
   }
-  ctxD.strokeStyle = 'rgba(30,36,44,0.65)';
-  ctxD.lineWidth = 3;
-  ctxB.strokeStyle = '#363636';
-  ctxB.lineWidth = 4;
+  // Subtle organic mineral stains along seams
+  ctxD.strokeStyle = 'rgba(24,28,34,0.78)';
+  ctxD.lineWidth = 4;
+  ctxB.strokeStyle = '#2d2d2d';
+  ctxB.lineWidth = 5;
   for (let i = 0; i <= tiles; i++) {
     const p = i * ts;
     ctxD.beginPath();
@@ -362,19 +501,19 @@ function createSidewalkTextures(maxAniso: number): {
   ctxB.fillStyle = '#b0b0b0';
   ctxB.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 4000; i++) {
+  for (let i = 0; i < 4800; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const v = 132 + Math.floor(rand() * 44);
+    const v = 128 + Math.floor(rand() * 48);
     ctxD.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
     ctxD.fillRect(x, y, 2, 2);
-    const bv = 130 + Math.floor(rand() * 75);
+    const bv = 126 + Math.floor(rand() * 80);
     ctxB.fillStyle = `rgb(${bv},${bv},${bv})`;
     ctxB.fillRect(x, y, 2, 2);
   }
-  ctxD.strokeStyle = 'rgba(55, 65, 81, 0.6)';
+  ctxD.strokeStyle = 'rgba(42, 48, 56, 0.72)';
   ctxD.lineWidth = 4;
-  ctxB.strokeStyle = '#323232';
+  ctxB.strokeStyle = '#2c2c2c';
   ctxB.lineWidth = 5;
   for (let i = 0; i <= size; i += 128) {
     ctxD.beginPath();
@@ -420,7 +559,7 @@ function createWoodPlankTextures(maxAniso: number): {
     ctxD.fillRect(0, p * ph, size, ph);
     ctxB.fillStyle = '#b4b4b4';
     ctxB.fillRect(0, p * ph + 2, size, ph - 4);
-    for (let k = 0; k < 24; k++) {
+    for (let k = 0; k < 28; k++) {
       ctxD.fillStyle = 'rgba(35, 16, 6, 0.16)';
       ctxD.fillRect(0, p * ph + rand() * ph, size, 1.5);
     }
@@ -499,8 +638,231 @@ function createFoliageTexture(maxAniso: number): THREE.CanvasTexture {
   return finalizeCanvasTex(c, THREE.SRGBColorSpace, maxAniso);
 }
 
-function createBarkTexture(maxAniso: number): THREE.CanvasTexture {
-  const size = 256;
+/**
+ * Draws a high-resolution 512x512 alpha-cutout botanical leaf cluster card (individual pointed leaves
+ * with midrib veins, lateral veins, sunlit yellow-green vs deep shaded chlorophyll leaves, and woody stems)
+ * plus matching tangent-space normal and waxy leaf-cuticle roughness maps.
+ */
+function createBotanicalLeafClusterMaps(maxAniso: number): {
+  diff: THREE.CanvasTexture;
+  nor: THREE.CanvasTexture;
+  rough: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const c = document.createElement('canvas');
+  const hCanvas = document.createElement('canvas');
+  c.width = hCanvas.width = size;
+  c.height = hCanvas.height = size;
+  const ctx = c.getContext('2d')!;
+  const hCtx = hCanvas.getContext('2d')!;
+  const rand = makeRand(1777);
+
+  ctx.clearRect(0, 0, size, size);
+  hCtx.fillStyle = '#202020';
+  hCtx.fillRect(0, 0, size, size);
+
+  // Subtle central woody branching twigs anchoring the leaf spray
+  const drawTwig = (x0: number, y0: number, x1: number, y1: number, w: number) => {
+    ctx.strokeStyle = '#4e3b28';
+    ctx.lineWidth = w;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo((x0 + x1) * 0.5 + (rand() - 0.5) * 18, (y0 + y1) * 0.5, x1, y1);
+    ctx.stroke();
+
+    hCtx.strokeStyle = '#909090';
+    hCtx.lineWidth = w;
+    hCtx.lineCap = 'round';
+    hCtx.beginPath();
+    hCtx.moveTo(x0, y0);
+    hCtx.lineTo(x1, y1);
+    hCtx.stroke();
+  };
+
+  drawTwig(256, 480, 256, 130, 8);
+  drawTwig(256, 360, 125, 200, 5.5);
+  drawTwig(256, 330, 390, 185, 5.5);
+  drawTwig(256, 250, 165, 110, 4.5);
+  drawTwig(256, 235, 345, 105, 4.5);
+
+  const drawSingleLeaf = (
+    cx: number,
+    cy: number,
+    angle: number,
+    len: number,
+    wid: number,
+    tone: 'sun' | 'mid' | 'shade',
+  ) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+
+    hCtx.save();
+    hCtx.translate(cx, cy);
+    hCtx.rotate(angle);
+
+    // Petiole stem
+    ctx.strokeStyle = '#627332';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(0, 10);
+    ctx.lineTo(0, -4);
+    ctx.stroke();
+
+    const outline = (targetCtx: CanvasRenderingContext2D) => {
+      targetCtx.beginPath();
+      targetCtx.moveTo(0, 0);
+      targetCtx.bezierCurveTo(-wid * 0.95, -len * 0.28, -wid * 0.85, -len * 0.72, 0, -len);
+      targetCtx.bezierCurveTo(wid * 0.85, -len * 0.72, wid * 0.95, -len * 0.28, 0, 0);
+      targetCtx.closePath();
+    };
+
+    const g = ctx.createLinearGradient(-wid * 0.6, 0, wid * 0.6, -len);
+    if (tone === 'sun') {
+      g.addColorStop(0, '#5a8724');
+      g.addColorStop(0.55, '#8bb53b');
+      g.addColorStop(1, '#a9cc52');
+    } else if (tone === 'mid') {
+      g.addColorStop(0, '#36611b');
+      g.addColorStop(0.55, '#54872a');
+      g.addColorStop(1, '#75a339');
+    } else {
+      g.addColorStop(0, '#1c3b10');
+      g.addColorStop(0.6, '#2d5618');
+      g.addColorStop(1, '#437323');
+    }
+
+    outline(ctx);
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    // Fold shading (left half slightly warmer/brighter than right half for crisp 3D leaf crease)
+    ctx.save();
+    outline(ctx);
+    ctx.clip();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+    ctx.fillRect(0, -len, wid, len);
+
+    // Subtle sun-mottled chlorosis / natural leaf texture spots
+    for (let s = 0; s < 10; s++) {
+      ctx.fillStyle =
+        rand() > 0.45 ? 'rgba(182, 214, 96, 0.16)' : 'rgba(20, 44, 12, 0.16)';
+      ctx.beginPath();
+      ctx.arc((rand() - 0.5) * wid * 1.1, -rand() * len, 3 + rand() * 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Crisp central midrib vein + curved lateral veins
+    ctx.strokeStyle = tone === 'shade' ? 'rgba(128, 168, 72, 0.65)' : 'rgba(196, 224, 118, 0.82)';
+    ctx.lineWidth = Math.max(1.4, wid * 0.06);
+    ctx.beginPath();
+    ctx.moveTo(0, -2);
+    ctx.lineTo(0, -len * 0.92);
+    ctx.stroke();
+
+    ctx.lineWidth = Math.max(0.8, wid * 0.032);
+    for (let v = 1; v <= 5; v++) {
+      const vy = -(len * (0.14 + v * 0.14));
+      const vw = wid * (0.68 - Math.abs(v - 2.6) * 0.11);
+      ctx.beginPath();
+      ctx.moveTo(0, vy);
+      ctx.quadraticCurveTo(-vw * 0.55, vy - 5, -vw, vy - 13);
+      ctx.moveTo(0, vy);
+      ctx.quadraticCurveTo(vw * 0.55, vy - 5, vw, vy - 13);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Subtle dark leaf margin edge for clean alpha-cutout definition
+    outline(ctx);
+    ctx.strokeStyle = 'rgba(24, 46, 14, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Heightmap representation for leaf veins + leaf ridge normal map
+    outline(hCtx);
+    const hg = hCtx.createLinearGradient(-wid, 0, wid, 0);
+    hg.addColorStop(0, '#888888');
+    hg.addColorStop(0.5, '#e8e8e8');
+    hg.addColorStop(1, '#787878');
+    hCtx.fillStyle = hg;
+    hCtx.fill();
+    hCtx.strokeStyle = '#ffffff';
+    hCtx.lineWidth = Math.max(1.5, wid * 0.07);
+    hCtx.beginPath();
+    hCtx.moveTo(0, -2);
+    hCtx.lineTo(0, -len * 0.9);
+    hCtx.stroke();
+
+    hCtx.restore();
+    ctx.restore();
+  };
+
+  // Back shaded layer -> mid layer -> sunlit outer crown leaves
+  const leaves: Array<[number, number, number, number, number, 'sun' | 'mid' | 'shade']> = [
+    [256, 405, -0.55, 118, 38, 'shade'],
+    [256, 395, 0.55, 118, 38, 'shade'],
+    [165, 315, -1.05, 116, 36, 'shade'],
+    [350, 305, 1.05, 116, 36, 'shade'],
+    [140, 235, -1.35, 112, 35, 'shade'],
+    [372, 230, 1.35, 112, 35, 'shade'],
+    [210, 175, -0.65, 110, 34, 'shade'],
+    [305, 170, 0.65, 110, 34, 'shade'],
+    // Mid layer
+    [256, 355, -0.9, 108, 34, 'mid'],
+    [256, 350, 0.88, 108, 34, 'mid'],
+    [175, 270, -0.58, 104, 33, 'mid'],
+    [335, 265, 0.56, 104, 33, 'mid'],
+    [195, 200, -1.12, 102, 32, 'mid'],
+    [320, 198, 1.12, 102, 32, 'mid'],
+    [256, 225, -0.22, 106, 34, 'mid'],
+    [256, 220, 0.28, 106, 34, 'mid'],
+    [256, 150, -0.18, 104, 32, 'mid'],
+    [256, 150, 0.24, 104, 32, 'mid'],
+    // Outer sunlit leaves
+    [256, 430, 0.08, 92, 30, 'sun'],
+    [200, 340, -0.45, 96, 31, 'sun'],
+    [312, 338, 0.42, 96, 31, 'sun'],
+    [145, 260, -0.92, 94, 30, 'sun'],
+    [365, 255, 0.92, 94, 30, 'sun'],
+    [256, 275, -0.62, 90, 29, 'sun'],
+    [256, 270, 0.62, 90, 29, 'sun'],
+    [224, 185, -0.35, 92, 29, 'sun'],
+    [290, 182, 0.35, 92, 29, 'sun'],
+    [256, 128, 0.0, 96, 30, 'sun'],
+  ];
+
+  for (const [lx, ly, ang, len, wid, tone] of leaves) {
+    drawSingleLeaf(
+      lx + (rand() - 0.5) * 10,
+      ly + (rand() - 0.5) * 10,
+      ang + (rand() - 0.5) * 0.14,
+      len * (0.94 + rand() * 0.14),
+      wid * (0.94 + rand() * 0.14),
+      tone,
+    );
+  }
+
+  const derived = deriveNormalAndRoughnessFromSource(
+    hCanvas,
+    512,
+    2.4,
+    0.42,
+    0.34,
+    false,
+    maxAniso,
+    false,
+  );
+  return {
+    diff: finalizeCanvasTex(c, THREE.SRGBColorSpace, maxAniso, false),
+    nor: derived.nor,
+    rough: derived.rough,
+  };
+}
+
+function createBarkMaps(maxAniso: number): { diff: THREE.CanvasTexture; nor: THREE.CanvasTexture } {
+  const size = 512;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
@@ -508,10 +870,70 @@ function createBarkTexture(maxAniso: number): THREE.CanvasTexture {
   ctx.fillStyle = '#4e392a';
   ctx.fillRect(0, 0, size, size);
   const rand = makeRand(1212);
-  for (let i = 0; i < 240; i++) {
-    const v = 42 + Math.floor(rand() * 48);
-    ctx.fillStyle = `rgba(${v + 16},${v + 4},${v - 8},0.55)`;
-    ctx.fillRect(rand() * size, rand() * size, 2 + rand() * 4, 18 + rand() * 44);
+  for (let i = 0; i < 650; i++) {
+    const v = 34 + Math.floor(rand() * 58);
+    ctx.fillStyle = `rgba(${v + 18},${v + 5},${v - 8},0.58)`;
+    ctx.fillRect(rand() * size, rand() * size, 2 + rand() * 5, 22 + rand() * 68);
+  }
+  // Moss / coir fiber highlights like moss poles & mature oak bark
+  for (let i = 0; i < 180; i++) {
+    ctx.fillStyle = 'rgba(72, 92, 46, 0.22)';
+    ctx.fillRect(rand() * size, rand() * size, 4 + rand() * 8, 6 + rand() * 14);
+  }
+  const derived = deriveNormalAndRoughnessFromSource(c, 512, 2.5, 0.85, 0.12, false, maxAniso);
+  return {
+    diff: finalizeCanvasTex(c, THREE.SRGBColorSpace, maxAniso),
+    nor: derived.nor,
+  };
+}
+
+function createSoilMaps(maxAniso: number): { diff: THREE.CanvasTexture; nor: THREE.CanvasTexture } {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#2d231a';
+  ctx.fillRect(0, 0, size, size);
+  const rand = makeRand(1414);
+  for (let i = 0; i < 3200; i++) {
+    const v = 22 + Math.floor(rand() * 44);
+    ctx.fillStyle = `rgb(${v + 10},${v + 4},${v - 4})`;
+    ctx.beginPath();
+    ctx.arc(rand() * size, rand() * size, 1 + rand() * 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let i = 0; i < 60; i++) {
+    ctx.fillStyle = 'rgba(182, 165, 138, 0.45)';
+    ctx.fillRect(rand() * size, rand() * size, 2.5, 2.5);
+  }
+  const derived = deriveNormalAndRoughnessFromSource(c, 256, 2.4, 0.9, 0.08, false, maxAniso);
+  return {
+    diff: finalizeCanvasTex(c, THREE.SRGBColorSpace, maxAniso),
+    nor: derived.nor,
+  };
+}
+
+function createWireMeshTexture(maxAniso: number): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+  ctx.strokeStyle = '#2f6e52';
+  ctx.lineWidth = 6;
+  const step = 32;
+  for (let i = -size; i < size * 2; i += step) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + size, size);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(i + size, 0);
+    ctx.lineTo(i, size);
+    ctx.stroke();
   }
   return finalizeCanvasTex(c, THREE.SRGBColorSpace, maxAniso);
 }
@@ -530,7 +952,6 @@ function createSkyscraperTextures(maxAniso: number): {
   const ctxR = cRough.getContext('2d')!;
   const rand = makeRand(1313);
 
-  // Structural aluminum/concrete spandrel frame
   ctxD.fillStyle = '#323c4a';
   ctxD.fillRect(0, 0, w, h);
   ctxR.fillStyle = '#a8a8a8';
@@ -542,7 +963,6 @@ function createSkyscraperTextures(maxAniso: number): {
   const bw = w / bays;
 
   for (let row = 0; row < floors; row++) {
-    // Structural floor slab band
     ctxD.fillStyle = '#3f4b5c';
     ctxD.fillRect(0, row * fh, w, 9);
     ctxR.fillStyle = '#909090';
@@ -555,22 +975,18 @@ function createSkyscraperTextures(maxAniso: number): {
       const ph = fh - 15;
       const roll = rand();
 
-      // Sky-reflective office glazing with subtle interior lighting variation
       if (roll < 0.14) {
-        // Warm lit interior office
         const grad = ctxD.createLinearGradient(px, py, px, py + ph);
         grad.addColorStop(0, '#9a8458');
         grad.addColorStop(0.55, '#d6b978');
         grad.addColorStop(1, '#5d4d32');
         ctxD.fillStyle = grad;
       } else if (roll < 0.34) {
-        // Cool daylight interior bounce
         const grad = ctxD.createLinearGradient(px, py, px, py + ph);
         grad.addColorStop(0, '#4c718f');
         grad.addColorStop(1, '#263a4d');
         ctxD.fillStyle = grad;
       } else {
-        // Dark reflective architectural glass
         const grad = ctxD.createLinearGradient(px, py, px, py + ph);
         grad.addColorStop(0, '#2a4159');
         grad.addColorStop(0.65, '#1b2b3d');
@@ -579,11 +995,9 @@ function createSkyscraperTextures(maxAniso: number): {
       }
       ctxD.fillRect(px, py, pw, ph);
 
-      // Glossy glass specular roughness (dark = shiny)
       ctxR.fillStyle = '#282828';
       ctxR.fillRect(px, py, pw, ph);
 
-      // Subtle horizontal venetian blind / mullion line
       if (roll >= 0.34 && rand() < 0.5) {
         ctxD.fillStyle = 'rgba(180, 200, 220, 0.14)';
         ctxD.fillRect(px, py + 2, pw, ph * 0.35);
@@ -620,13 +1034,11 @@ function createWindowPaneTextures(maxAniso: number): {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
-    // Subtle interior horizontal Venetian blind slats in upper 38%
     ctx.fillStyle = isLit ? 'rgba(110, 82, 45, 0.25)' : 'rgba(180, 205, 230, 0.14)';
     for (let y = 12; y < size * 0.38; y += 10) {
       ctx.fillRect(10, y, size - 20, 4);
     }
 
-    // Crisp diagonal sky reflection sheen
     ctx.fillStyle = 'rgba(215, 234, 252, 0.14)';
     ctx.beginPath();
     ctx.moveTo(16, 12);
@@ -635,7 +1047,6 @@ function createWindowPaneTextures(maxAniso: number): {
     ctx.closePath();
     ctx.fill();
 
-    // Window outer sash & center cross mullions
     ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 14;
     ctx.strokeRect(7, 7, size - 14, size - 14);
@@ -665,12 +1076,38 @@ export function preloadRealSurfaceTextures(renderer: THREE.WebGLRenderer): Promi
     loadedGrass = grass;
     loadedConcrete = concrete;
     loadedSiding = siding;
-    if (cachedSurfaces) {
-      cachedSurfaces.brickDiff = brick;
-      cachedSurfaces.asphaltDiff = asphalt;
-      cachedSurfaces.grassDiff = grass;
-      cachedSurfaces.concreteDiff = concrete;
-      cachedSurfaces.sidingDiff = siding;
+
+    const surfaces = getRealSurfaceTextures(renderer);
+    surfaces.brickDiff = brick;
+    surfaces.asphaltDiff = asphalt;
+    surfaces.grassDiff = grass;
+    surfaces.concreteDiff = concrete;
+    surfaces.sidingDiff = siding;
+
+    if (brick?.image) {
+      const m = deriveNormalAndRoughnessFromSource(brick.image as CanvasImageSource, 512, 1.85, 0.78, 0.18, false, maxAniso);
+      surfaces.brickNor = m.nor;
+      surfaces.brickRough = m.rough;
+    }
+    if (asphalt?.image) {
+      const m = deriveNormalAndRoughnessFromSource(asphalt.image as CanvasImageSource, 512, 0.85, 0.72, 0.2, false, maxAniso);
+      surfaces.asphaltNor = m.nor;
+      surfaces.asphaltRough = m.rough;
+    }
+    if (grass?.image) {
+      const m = deriveNormalAndRoughnessFromSource(grass.image as CanvasImageSource, 512, 1.15, 0.8, 0.16, false, maxAniso);
+      surfaces.grassNor = m.nor;
+      surfaces.grassRough = m.rough;
+    }
+    if (concrete?.image) {
+      const m = deriveNormalAndRoughnessFromSource(concrete.image as CanvasImageSource, 512, 1.05, 0.74, 0.2, false, maxAniso);
+      surfaces.concreteNor = m.nor;
+      surfaces.concreteRough = m.rough;
+    }
+    if (siding?.image) {
+      const m = deriveNormalAndRoughnessFromSource(siding.image as CanvasImageSource, 512, 1.2, 0.64, 0.22, false, maxAniso);
+      surfaces.sidingNor = m.nor;
+      surfaces.sidingRough = m.rough;
     }
   });
   return realPreloadPromise;
@@ -688,6 +1125,18 @@ export function getRealSurfaceTextures(renderer: THREE.WebGLRenderer): RealSurfa
     const zen = createZenStoneTextures(maxAniso);
     const sky = createSkyscraperTextures(maxAniso);
     const panes = createWindowPaneTextures(maxAniso);
+    const brickBump = createBrickBump(maxAniso);
+    const asphaltBump = createAsphaltBump(maxAniso);
+    const bark = createBarkMaps(maxAniso);
+    const leafCard = createBotanicalLeafClusterMaps(maxAniso);
+    const soil = createSoilMaps(maxAniso);
+
+    const brickDerived = deriveNormalAndRoughnessFromSource(brickBump.image, 512, 1.85, 0.78, 0.18, false, maxAniso);
+    const asphaltDerived = deriveNormalAndRoughnessFromSource(asphaltBump.image, 512, 0.85, 0.72, 0.2, false, maxAniso);
+    const concreteDerived = deriveNormalAndRoughnessFromSource(plaza.bump.image, 512, 1.05, 0.74, 0.2, false, maxAniso);
+    const sidingDerived = deriveNormalAndRoughnessFromSource(clap.bump.image, 512, 1.2, 0.64, 0.22, false, maxAniso);
+    const grassTex = createFoliageTexture(maxAniso);
+    const grassDerived = deriveNormalAndRoughnessFromSource(grassTex.image, 256, 1.15, 0.8, 0.16, false, maxAniso);
 
     cachedSurfaces = {
       brickDiff: loadedBrick,
@@ -695,14 +1144,26 @@ export function getRealSurfaceTextures(renderer: THREE.WebGLRenderer): RealSurfa
       grassDiff: loadedGrass,
       concreteDiff: loadedConcrete,
       sidingDiff: loadedSiding,
-      brickBump: createBrickBump(maxAniso),
-      asphaltBump: createAsphaltBump(maxAniso),
+      brickNor: brickDerived.nor,
+      brickRough: brickDerived.rough,
+      asphaltNor: asphaltDerived.nor,
+      asphaltRough: asphaltDerived.rough,
+      grassNor: grassDerived.nor,
+      grassRough: grassDerived.rough,
+      concreteNor: concreteDerived.nor,
+      concreteRough: concreteDerived.rough,
+      sidingNor: sidingDerived.nor,
+      sidingRough: sidingDerived.rough,
+      brickBump,
+      asphaltBump,
       clapboardDiff: clap.diff,
       clapboardBump: clap.bump,
       stuccoDiff: stucco.diff,
       stuccoBump: stucco.bump,
       shingleDiff: shingle.diff,
       shingleBump: shingle.bump,
+      shingleNor: shingle.nor,
+      shingleRough: shingle.rough,
       concretePlazaDiff: plaza.diff,
       concretePlazaBump: plaza.bump,
       sidewalkDiff: sidewalk.diff,
@@ -711,8 +1172,15 @@ export function getRealSurfaceTextures(renderer: THREE.WebGLRenderer): RealSurfa
       woodPlankBump: wood.bump,
       zenStoneDiff: zen.diff,
       zenStoneBump: zen.bump,
-      foliageLeafDiff: createFoliageTexture(maxAniso),
-      barkDiff: createBarkTexture(maxAniso),
+      foliageLeafDiff: grassTex,
+      foliageCardDiff: leafCard.diff,
+      foliageCardNor: leafCard.nor,
+      foliageCardRough: leafCard.rough,
+      barkDiff: bark.diff,
+      barkNor: bark.nor,
+      soilDiff: soil.diff,
+      soilNor: soil.nor,
+      wireMeshDiff: createWireMeshTexture(maxAniso),
       skyscraperDiff: sky.diff,
       skyscraperRough: sky.rough,
       windowPaneDiff: panes.dark,
