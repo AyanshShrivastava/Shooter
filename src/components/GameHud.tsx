@@ -174,23 +174,90 @@ export const GameHud: React.FC<GameHudProps> = ({
         />
       )}
 
-      {/* Directional Attacker Indicator Ring */}
-      {hud.alive && hud.damageFlash > 0.06 && hud.damageAngle !== null && (
+      {/* Multi-Directional Attacker Indicator Arcs (CoD/Battlefield style sweeping arcs) */}
+      {hud.alive &&
+        (hud.damageIndicators.length > 0
+          ? hud.damageIndicators.map((ind) => {
+              const arcScale = 1 + Math.min(0.28, ind.damage / 90);
+              return (
+                <div
+                  key={ind.id}
+                  className="absolute left-1/2 top-1/2 w-52 h-52 @2xl:w-60 @2xl:h-60 pointer-events-none"
+                  style={{
+                    transform: `translate(-50%, -50%) rotate(${(ind.angle * 180) / Math.PI}deg) scale(${arcScale})`,
+                    opacity: Math.min(1, ind.intensity * 1.15),
+                  }}
+                >
+                  <svg viewBox="0 0 120 120" className="w-full h-full drop-shadow-[0_0_8px_rgba(239,68,68,0.85)]">
+                    <path
+                      d="M 28 14 Q 60 3 92 14 L 84 21 Q 60 12 36 21 Z"
+                      fill="#ef4444"
+                    />
+                  </svg>
+                </div>
+              );
+            })
+          : hud.damageFlash > 0.06 &&
+            hud.damageAngle !== null && (
+              <div
+                className="absolute left-1/2 top-1/2 w-52 h-52 @2xl:w-60 @2xl:h-60 pointer-events-none"
+                style={{
+                  transform: `translate(-50%, -50%) rotate(${(hud.damageAngle * 180) / Math.PI}deg)`,
+                  opacity: Math.min(1, hud.damageFlash * 1.3),
+                }}
+              >
+                <svg viewBox="0 0 120 120" className="w-full h-full drop-shadow-[0_0_8px_rgba(239,68,68,0.85)]">
+                  <path d="M 28 14 Q 60 3 92 14 L 84 21 Q 60 12 36 21 Z" fill="#ef4444" />
+                </svg>
+              </div>
+            ))}
+
+      {/* Overhead Damaged Enemy Health Bar */}
+      {hud.alive && hud.targetHealthBar && (
         <div
-          className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-36 h-36 pointer-events-none"
+          className="absolute -translate-x-1/2 -translate-y-full pointer-events-none flex flex-col items-center gap-0.5"
           style={{
-            transform: `translate(-50%, -50%) rotate(${(hud.damageAngle * 180) / Math.PI}deg)`,
-            opacity: Math.min(1, hud.damageFlash * 1.3),
+            left: `${hud.targetHealthBar.xPct}%`,
+            top: `${hud.targetHealthBar.yPct}%`,
+            opacity: hud.targetHealthBar.opacity,
           }}
         >
-          <svg viewBox="0 0 100 100" className="w-full h-full">
-            <path
-              d="M 32 11 Q 50 4 68 11 L 61 19 Q 50 14 39 19 Z"
-              fill="#ef4444"
+          <span className="font-mono text-[10px] font-bold tracking-wider text-zinc-100 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] whitespace-nowrap">
+            {hud.targetHealthBar.name}
+          </span>
+          <div className="w-20 h-1.5 bg-zinc-950/90 border border-zinc-700/80 rounded-xs overflow-hidden shadow">
+            <div
+              className="h-full bg-red-500 transition-[width] duration-75"
+              style={{
+                width: `${Math.max(0, Math.min(100, (hud.targetHealthBar.hp / Math.max(1, hud.targetHealthBar.maxHp)) * 100))}%`,
+              }}
             />
-          </svg>
+          </div>
         </div>
       )}
+
+      {/* World-to-Screen Floating Combat Damage Numbers */}
+      {hud.alive &&
+        hud.floatingDamageNumbers.map((dmg) => (
+          <div
+            key={dmg.id}
+            className="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none font-display font-extrabold tracking-tight drop-shadow-[0_2px_3px_rgba(0,0,0,0.95)]"
+            style={{
+              left: `${dmg.xPct}%`,
+              top: `${dmg.yPct}%`,
+              opacity: dmg.opacity,
+              transform: `translate(-50%, -50%) scale(${dmg.scale})`,
+            }}
+          >
+            {dmg.kind === 'kill' ? (
+              <span className="text-sm @2xl:text-base text-red-400">-{dmg.amount} ELIM</span>
+            ) : dmg.kind === 'crit' ? (
+              <span className="text-sm @2xl:text-base text-amber-300">-{dmg.amount} CRIT</span>
+            ) : (
+              <span className="text-xs @2xl:text-sm text-white">-{dmg.amount}</span>
+            )}
+          </div>
+        ))}
 
       {/* Upper-Center Streak / Elimination Toast */}
       {killBanner && hud.alive && (

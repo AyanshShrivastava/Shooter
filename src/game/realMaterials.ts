@@ -27,6 +27,7 @@ export interface RealSurfaceTextures {
   wetConcreteDiff: THREE.CanvasTexture;
   wetConcreteNor: THREE.CanvasTexture;
   wetConcreteRough: THREE.CanvasTexture;
+  stormSkyTex: THREE.CanvasTexture;
   corrugatedRedDiff: THREE.CanvasTexture;
   corrugatedSteelDiff: THREE.CanvasTexture;
   corrugatedNor: THREE.CanvasTexture;
@@ -1164,9 +1165,9 @@ function createWetConcreteMaps(maxAniso: number): {
   const rand = makeRand(4141);
 
   // Gritty weathered industrial concrete base
-  ctxD.fillStyle = '#4e545c';
+  ctxD.fillStyle = '#626870';
   ctxD.fillRect(0, 0, size, size);
-  ctxH.fillStyle = '#9a9a9a';
+  ctxH.fillStyle = '#808080';
   ctxH.fillRect(0, 0, size, size);
   ctxR.fillStyle = '#dcdcdc';
   ctxR.fillRect(0, 0, size, size);
@@ -1175,20 +1176,20 @@ function createWetConcreteMaps(maxAniso: number): {
   const step = size / 2;
   for (let r = 0; r < 2; r++) {
     for (let col = 0; col < 2; col++) {
-      const v = 74 + Math.floor((rand() - 0.5) * 10);
-      ctxD.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+      const v = 94 + Math.floor((rand() - 0.5) * 10);
+      ctxD.fillStyle = `rgb(${v},${v + 3},${v + 6})`;
       ctxD.fillRect(col * step + 2, r * step + 2, step - 4, step - 4);
     }
   }
 
-  // Aggregate pitting & fine concrete grain
-  for (let i = 0; i < 9500; i++) {
+  // Fine troweled concrete grain & subtle pitting (avoid harsh pebble bumps)
+  for (let i = 0; i < 8000; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const v = 54 + Math.floor(rand() * 52);
-    ctxD.fillStyle = `rgba(${v},${v + 2},${v + 4},0.34)`;
+    const v = 76 + Math.floor(rand() * 44);
+    ctxD.fillStyle = `rgba(${v},${v + 2},${v + 4},0.22)`;
     ctxD.fillRect(x, y, 2, 2);
-    const hv = 112 + Math.floor(rand() * 82);
+    const hv = 121 + Math.floor(rand() * 14);
     ctxH.fillStyle = `rgb(${hv},${hv},${hv})`;
     ctxH.fillRect(x, y, 2, 2);
   }
@@ -1644,6 +1645,84 @@ export function preloadRealSurfaceTextures(renderer: THREE.WebGLRenderer): Promi
   return realPreloadPromise;
 }
 
+function createStormSkyDomeTexture(maxAniso: number): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 512;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+
+  // Base vertical atmospheric gradient: stormy steel-blue zenith -> warm amber backlit horizon
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0.0, '#36414d');
+  grad.addColorStop(0.24, '#5a6066');
+  grad.addColorStop(0.42, '#9a8f7e');
+  grad.addColorStop(0.52, '#dfc7a3');
+  grad.addColorStop(0.62, '#7d7569');
+  grad.addColorStop(1.0, '#2e3338');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const TAU = Math.PI * 2;
+
+  for (let y = 0; y < h; y++) {
+    const v = y / h;
+    // Upper hemisphere is 0..0.55; sun glow sits near u=0.5, v=0.41
+    const horizonBand = Math.exp(-Math.pow((v - 0.43) / 0.14, 2));
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const o = (y * w + x) * 4;
+
+      const wx = u + 0.11 * Math.sin(v * TAU * 2.0 + 0.6) + 0.05 * Math.cos(u * TAU * 3.0);
+      const wy = v + 0.08 * Math.cos(u * TAU * 2.0 - 0.4) + 0.04 * Math.sin(v * TAU * 4.0);
+
+      const n1 = Math.sin(wx * TAU * 3.0 + 1.1) * Math.cos(wy * TAU * 2.5 + 0.4);
+      const n2 = Math.sin((wx * 5.0 + wy * 3.0) * TAU + 2.1);
+      const n3 = Math.cos((wx * 9.0 - wy * 6.0) * TAU - 1.4);
+      const n4 = Math.sin((wx * 16.0 + wy * 11.0) * TAU + 0.8);
+      const cloudNoise = (0.46 * n1 + 0.28 * n2 + 0.16 * n3 + 0.1 * n4 + 1.0) * 0.5;
+
+      // Sunlit golden cloud rim near sun azimuth (u=0.5)
+      const sunAngleDist = Math.abs(((u - 0.5 + 1.5) % 1) - 0.5);
+      const sunGlow = Math.exp(-Math.pow(sunAngleDist / 0.16, 2)) * horizonBand;
+
+      // Dense moody storm cloud bellies
+      const cloudCover = Math.max(0, Math.min(1, (cloudNoise - 0.36) / 0.48));
+      const darkBelly = Math.max(0, Math.min(1, (0.58 - cloudNoise) / 0.35)) * (v < 0.52 ? 1 : 0.3);
+
+      let r = d[o];
+      let g = d[o + 1];
+      let b = d[o + 2];
+
+      // Darken thick storm cloud undersides (#3d4248)
+      r = r * (1 - darkBelly * 0.42) + 60 * darkBelly * 0.42;
+      g = g * (1 - darkBelly * 0.4) + 64 * darkBelly * 0.4;
+      b = b * (1 - darkBelly * 0.36) + 72 * darkBelly * 0.36;
+
+      // Bright warm golden-hour illuminated cloud tops & breaks
+      const rim = cloudCover * (0.35 + sunGlow * 0.95);
+      r = Math.min(255, r + rim * 92 + sunGlow * 55);
+      g = Math.min(255, g + rim * 76 + sunGlow * 42);
+      b = Math.min(255, b + rim * 54 + sunGlow * 22);
+
+      d[o] = Math.max(0, Math.min(255, Math.round(r)));
+      d[o + 1] = Math.max(0, Math.min(255, Math.round(g)));
+      d[o + 2] = Math.max(0, Math.min(255, Math.round(b)));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.anisotropy = maxAniso;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function getRealSurfaceTextures(renderer: THREE.WebGLRenderer): RealSurfaceTextures {
   if (!cachedSurfaces) {
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -1666,6 +1745,7 @@ export function getRealSurfaceTextures(renderer: THREE.WebGLRenderer): RealSurfa
     const cargo = createCargoContainerMaps(maxAniso);
     const hazardBarrier = createHazardBarrierMaps(maxAniso);
     const shutterDoor = createShutterDoorMaps(maxAniso);
+    const stormSkyTex = createStormSkyDomeTexture(maxAniso);
 
     const brickDerived = deriveNormalAndRoughnessFromSource(brickBump.image, 512, 1.85, 0.78, 0.18, false, maxAniso);
     const asphaltDerived = deriveNormalAndRoughnessFromSource(asphaltBump.image, 512, 0.85, 0.72, 0.2, false, maxAniso);
@@ -1701,6 +1781,7 @@ export function getRealSurfaceTextures(renderer: THREE.WebGLRenderer): RealSurfa
       wetConcreteDiff: wetConcrete.diff,
       wetConcreteNor: wetConcrete.nor,
       wetConcreteRough: wetConcrete.rough,
+      stormSkyTex,
       corrugatedRedDiff: corrugated.redDiff,
       corrugatedSteelDiff: corrugated.steelDiff,
       corrugatedNor: corrugated.nor,

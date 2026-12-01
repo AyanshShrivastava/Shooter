@@ -1384,11 +1384,28 @@ export function buildArenaMapScene(
 
   scene.background = new THREE.Color(map.fogColor);
   scene.fog = new THREE.FogExp2(map.fogColor, map.fogDensity);
+  const surfaces = getRealSurfaceTextures(renderer);
+  const isStormBiome = map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard';
 
   // Pillar 4: Atmospheric Sky dome matched to horizon FogExp2 (glare-free)
   const { sky: skyMesh, sunDir } = createConfiguredSky(map.id, false);
+  skyMesh.visible = !isStormBiome;
   root.add(skyMesh);
   disposables.push(skyMesh.geometry, skyMesh.material);
+
+  if (isStormBiome) {
+    const stormDomeGeo = new THREE.SphereGeometry(195, 32, 24);
+    const stormDomeMat = new THREE.MeshBasicMaterial({
+      map: surfaces.stormSkyTex,
+      side: THREE.BackSide,
+      fog: false,
+      depthWrite: false,
+    });
+    const stormDome = new THREE.Mesh(stormDomeGeo, stormDomeMat);
+    stormDome.rotation.y = -Math.PI * 0.42;
+    root.add(stormDome);
+    disposables.push(stormDomeGeo, stormDomeMat);
+  }
 
   const sunPosition = sunDir.clone().multiplyScalar(84);
 
@@ -1411,7 +1428,6 @@ export function buildArenaMapScene(
   const cloudDummy = new THREE.Object3D();
   const cloudColor = new THREE.Color();
   const cloudRand = seededRand(503);
-  const isStormBiome = map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard';
   for (let c = 0; c < clusterCount; c++) {
     const clusterAngle = (c / clusterCount) * Math.PI * 2 + (cloudRand() - 0.5) * 0.22;
     const clusterDist = 88 + (c % 4) * 28;
@@ -1494,17 +1510,15 @@ export function buildArenaMapScene(
   let floorMat: THREE.MeshStandardMaterial;
   let customFloorColorTex: THREE.Texture | null = null;
 
-  const surfaces = getRealSurfaceTextures(renderer);
-
   if (map.id === 'obsidian-foundry') {
     floorMat = new THREE.MeshStandardMaterial({
       map: surfaces.wetConcreteDiff,
       normalMap: surfaces.wetConcreteNor,
-      normalScale: new THREE.Vector2(1.2, 1.2),
+      normalScale: new THREE.Vector2(0.42, 0.42),
       roughnessMap: surfaces.wetConcreteRough,
-      color: 0x9aa2ab,
+      color: 0xbec5ce,
       roughness: 0.96,
-      metalness: 0.14,
+      metalness: 0.12,
     });
   } else if ((map.id === 'neon-rooftop' || map.id === 'cyber-harbor') && metalPbr) {
     floorMat = new THREE.MeshStandardMaterial({
@@ -1552,9 +1566,9 @@ export function buildArenaMapScene(
     floorMat = new THREE.MeshStandardMaterial({
       map: surfaces.wetConcreteDiff,
       normalMap: surfaces.wetConcreteNor,
-      normalScale: new THREE.Vector2(0.95, 0.95),
+      normalScale: new THREE.Vector2(0.36, 0.36),
       roughnessMap: surfaces.wetConcreteRough,
-      color: 0xb4bbc4,
+      color: 0xc2c8d0,
       roughness: 0.95,
       metalness: 0.12,
     });
@@ -1676,16 +1690,16 @@ export function buildArenaMapScene(
       : map.id === 'borealis-citadel'
         ? icePbr
         : map.id === 'obsidian-foundry'
-          ? foundryPbr ?? metalPbr
+          ? { diff: surfaces.concreteDiff ?? surfaces.wetConcreteDiff, nor: surfaces.concreteNor, rough: surfaces.concreteRough }
           : metalPbr ?? foundryPbr;
 
   const steelMat = new THREE.MeshStandardMaterial({
-    color: 0x475569,
-    normalMap: metalPbr?.nor ?? null,
-    normalScale: new THREE.Vector2(0.65, 0.65),
-    roughnessMap: metalPbr?.rough ?? null,
-    roughness: 0.44,
-    metalness: 0.62,
+    color: map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard' ? 0x3b424b : 0x475569,
+    normalMap: map.id === 'obsidian-foundry' ? surfaces.corrugatedNor : metalPbr?.nor ?? null,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: map.id === 'obsidian-foundry' ? surfaces.corrugatedRough : metalPbr?.rough ?? null,
+    roughness: map.id === 'obsidian-foundry' ? 0.68 : 0.44,
+    metalness: map.id === 'obsidian-foundry' ? 0.44 : 0.62,
   });
   const darkMat = new THREE.MeshStandardMaterial({
     color: 0x161b24,
@@ -1862,7 +1876,7 @@ export function buildArenaMapScene(
 
   const dummy = new THREE.Object3D();
   const cColor = new THREE.Color();
-  if (map.id !== 'tilted-boulevard' && map.id !== 'pleasant-suburbs') {
+  if (map.id !== 'tilted-boulevard' && map.id !== 'pleasant-suburbs' && map.id !== 'obsidian-foundry') {
     for (let gIdx = 0; gIdx < cliffGeos.length; gIdx++) {
       const count = 16;
       const inst = new THREE.InstancedMesh(cliffGeos[gIdx], cliffMat, count);
@@ -1892,11 +1906,11 @@ export function buildArenaMapScene(
   const defaultBoxMat = new THREE.MeshStandardMaterial({
     map: structurePbr?.diff ?? null,
     normalMap: structurePbr?.nor ?? null,
-    normalScale: new THREE.Vector2(0.75, 0.75),
+    normalScale: new THREE.Vector2(map.id === 'obsidian-foundry' ? 0.5 : 0.75, map.id === 'obsidian-foundry' ? 0.5 : 0.75),
     roughnessMap: structurePbr?.rough ?? null,
-    color: structurePbr?.diff ? 0x7c8799 : map.structureTint,
-    roughness: 0.78,
-    metalness: 0.22,
+    color: map.id === 'obsidian-foundry' ? 0x767d85 : structurePbr?.diff ? 0x7c8799 : map.structureTint,
+    roughness: map.id === 'obsidian-foundry' ? 0.88 : 0.78,
+    metalness: map.id === 'obsidian-foundry' ? 0.08 : 0.22,
   });
   disposables.push(defaultBoxMat);
 
@@ -2254,6 +2268,18 @@ export function buildArenaMapScene(
         if (m.isMesh) {
           m.castShadow = true;
           m.receiveShadow = true;
+          if (isRealisticYard && (prop.model === 'container' || prop.model === 'ammo_box')) {
+            const mat = m.material as THREE.MeshStandardMaterial;
+            if (mat && mat.clone) {
+              const muted = mat.clone();
+              muted.color.setHex(0x5c4f41);
+              muted.roughness = Math.max(muted.roughness ?? 0.5, 0.88);
+              muted.metalness = Math.min(muted.metalness ?? 0.2, 0.16);
+              muted.envMapIntensity = 0.28;
+              m.material = muted;
+              disposables.push(muted);
+            }
+          }
           collidableMeshes.push(m);
         }
       });

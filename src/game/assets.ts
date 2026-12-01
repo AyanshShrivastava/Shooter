@@ -294,14 +294,16 @@ export function buildThirdPersonWeaponMesh(
 } {
   const root = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({
-    color: 0x101318,
-    roughness: 0.56,
-    metalness: 0.3,
+    color: 0x0c0e12,
+    roughness: 0.86,
+    metalness: 0.14,
+    envMapIntensity: 0.26,
   });
   const barrelMat = new THREE.MeshStandardMaterial({
-    color: 0x1e242c,
-    roughness: 0.44,
-    metalness: 0.48,
+    color: 0x161b22,
+    roughness: 0.72,
+    metalness: 0.34,
+    envMapIntensity: 0.36,
   });
   const gripMat = new THREE.MeshStandardMaterial({
     color: 0x111318,
@@ -491,6 +493,17 @@ class AssetRegistry {
       if (mesh.isMesh) {
         mesh.castShadow = true;
         mesh.receiveShadow = true;
+        if (kind === 'crate') {
+          const mat = mesh.material as THREE.MeshStandardMaterial;
+          if (mat && mat.clone) {
+            const muted = mat.clone();
+            muted.color.setHex(0x5c4f41);
+            muted.roughness = Math.max(muted.roughness ?? 0.5, 0.88);
+            muted.metalness = Math.min(muted.metalness ?? 0.2, 0.16);
+            muted.envMapIntensity = 0.28;
+            mesh.material = muted;
+          }
+        }
       }
     });
     wrapper.add(clone);
@@ -982,27 +995,28 @@ export function buildFirstPersonWeaponModel(weaponId: WeaponId): FirstPersonWeap
   const tex = getWeaponDetailTextures();
 
   const bodyMat = new THREE.MeshStandardMaterial({
-    color: 0x101318,
+    color: 0x0c0e12,
     bumpMap: tex.metalBump,
     bumpScale: 0.006,
-    roughnessMap: tex.metalRough,
-    roughness: 0.58,
-    metalness: 0.26,
+    roughness: 0.88,
+    metalness: 0.14,
+    envMapIntensity: 0.24,
   });
   const gripMat = new THREE.MeshStandardMaterial({
-    color: 0x0e1015,
+    color: 0x0b0d11,
     bumpMap: tex.fabricBump,
     bumpScale: 0.009,
-    roughness: 0.88,
-    metalness: 0.06,
+    roughness: 0.92,
+    metalness: 0.04,
+    envMapIntensity: 0.18,
   });
   const barrelMat = new THREE.MeshStandardMaterial({
-    color: 0x1c222b,
+    color: 0x161b22,
     bumpMap: tex.metalBump,
     bumpScale: 0.005,
-    roughnessMap: tex.metalRough,
-    roughness: 0.46,
-    metalness: 0.44,
+    roughness: 0.72,
+    metalness: 0.34,
+    envMapIntensity: 0.36,
   });
   const brassMat = new THREE.MeshStandardMaterial({
     color: 0xc29b45,

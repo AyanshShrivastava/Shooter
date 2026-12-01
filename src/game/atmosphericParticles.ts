@@ -350,15 +350,15 @@ export function buildTiltedBoulevardAtmosphere(
 
   const dustColors = new Float32Array(sim.dustCount * 3);
   const dustColorChoices = [
-    new THREE.Color(0xfde68a),
-    new THREE.Color(0xfed7aa),
-    new THREE.Color(0xe2e8f0),
-    new THREE.Color(0xfef3c7),
+    new THREE.Color(0xb8a384),
+    new THREE.Color(0x9c9284),
+    new THREE.Color(0x76726b),
+    new THREE.Color(0xd2c0a3),
   ];
   const colorRand = makeSeededRand(771);
   for (let i = 0; i < sim.dustCount; i++) {
     const col = dustColorChoices[Math.floor(colorRand() * dustColorChoices.length)];
-    const shade = 0.72 + colorRand() * 0.25;
+    const shade = 0.65 + colorRand() * 0.25;
     dustColors[i * 3] = col.r * shade;
     dustColors[i * 3 + 1] = col.g * shade;
     dustColors[i * 3 + 2] = col.b * shade;
@@ -367,12 +367,12 @@ export function buildTiltedBoulevardAtmosphere(
 
   const dustMat = new THREE.PointsMaterial({
     map: dustTex,
-    size: 0.38,
+    size: 0.12,
     vertexColors: true,
     transparent: true,
-    opacity: 0.66,
+    opacity: 0.34,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.NormalBlending,
     sizeAttenuation: true,
   });
   const dustPoints = new THREE.Points(dustGeo, dustMat);

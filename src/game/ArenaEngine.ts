@@ -44,6 +44,16 @@ import {
   TargetBodyCenter,
   updateFireInputBuffer,
 } from './shooting';
+import {
+  computeRelativeDamageAngle,
+  DirectionalDamageHudItem,
+  DirectionalDamageState,
+  FloatingDamageHudItem,
+  stepDirectionalDamageIndicators,
+  TargetHealthHudItem,
+  toDirectionalDamageHudItems,
+  upsertDirectionalDamageIndicator,
+} from './damageIndicators';
 
 export interface HudTelemetrySnapshot {
   hp: number;
@@ -66,6 +76,9 @@ export interface HudTelemetrySnapshot {
   hitmarkerKind: 'none' | 'hit' | 'crit' | 'kill';
   damageFlash: number;
   damageAngle: number | null;
+  damageIndicators: DirectionalDamageHudItem[];
+  floatingDamageNumbers: FloatingDamageHudItem[];
+  targetHealthBar: TargetHealthHudItem | null;
   killStreak: number;
   pointerLocked: boolean;
   adsHeld: boolean;
@@ -106,6 +119,7 @@ export interface EngineCallbacks {
 
 interface RemoteActorVisual {
   id: string;
+  name: string;
   characterId: CharacterId;
   isBot: boolean;
   root: THREE.Group;
@@ -155,6 +169,7 @@ const _tracerEnd = new THREE.Vector3();
 const _quatA = new THREE.Quaternion();
 const _mat4A = new THREE.Matrix4();
 const _scaleVec = new THREE.Vector3();
+const _projVec = new THREE.Vector3();
 const _raycaster = new THREE.Raycaster();
 
 function detectSoftwareWebGL(): boolean {
@@ -262,6 +277,19 @@ export class ArenaEngine {
   private hitmarkerTimer = 0;
   private damageFlash = 0;
   private damageAngle: number | null = null;
+  private damageIndicatorId = 1;
+  private activeDamageIndicators: DirectionalDamageState[] = [];
+  private floatingDamageId = 1;
+  private floatingDamagePool: Array<{
+    id: number;
+    worldPos: THREE.Vector3;
+    jitterX: number;
+    amount: number;
+    kind: 'hit' | 'crit' | 'kill';
+    life: number;
+    maxLife: number;
+  }> = [];
+  private lastHitTarget: { id: string; hp: number; maxHp: number; life: number } | null = null;
   private killStreak = 0;
   private sprinting = false;
   private trauma = 0;
@@ -445,6 +473,7 @@ export class ArenaEngine {
       if (this.disposed) return;
       this.loadMap(this.currentMap.id, false, true, true);
       this.rebuildLocalTpRig();
+      this.upgradeFallbackRemoteActors();
     });
 
     this.timer.connect(document);
@@ -592,6 +621,7 @@ export class ArenaEngine {
       }
 
       actor.targetPos.set(p.x, p.y, p.z);
+      actor.name = p.name;
       actor.targetYaw = p.yaw;
       actor.targetPitch = p.pitch ?? 0;
       actor.speed = Math.hypot(p.vx, p.vz);
@@ -616,6 +646,10 @@ export class ArenaEngine {
       }
       actor.hp = p.hp;
       actor.alive = p.alive;
+      if (this.lastHitTarget && this.lastHitTarget.id === p.id) {
+        this.lastHitTarget.hp = Math.max(0, p.hp);
+        this.lastHitTarget.maxHp = p.maxHp || 100;
+      }
     }
 
     for (const [id, actor] of this.remoteActors.entries()) {
@@ -671,7 +705,12 @@ export class ArenaEngine {
     }
   }
 
-  public notifyHitConfirm(kind: 'hit' | 'crit' | 'kill'): void {
+  public notifyHitConfirm(
+    kind: 'hit' | 'crit' | 'kill',
+    targetId?: string,
+    damage?: number,
+    newHp?: number,
+  ): void {
     this.hitmarkerKind = kind;
     this.hitmarkerTimer = kind === 'kill' ? 0.32 : kind === 'crit' ? 0.22 : 0.16;
     if (kind === 'kill') {
@@ -681,17 +720,65 @@ export class ArenaEngine {
     } else if (kind === 'crit') {
       this.trauma = Math.min(1, this.trauma + 0.12);
     }
+
+    if (targetId && damage && damage > 0) {
+      const actor = this.remoteActors.get(targetId);
+      const anchor = actor
+        ? new THREE.Vector3(
+            actor.root.position.x,
+            actor.root.position.y + (kind === 'crit' ? 1.78 : 1.38),
+            actor.root.position.z,
+          )
+        : new THREE.Vector3(this.moveState.x, this.moveState.y + 1.5, this.moveState.z);
+      const maxLife = kind === 'kill' ? 1.05 : 0.82;
+      this.floatingDamagePool.push({
+        id: this.floatingDamageId++,
+        worldPos: anchor,
+        jitterX: (Math.random() - 0.5) * 0.42,
+        amount: Math.round(damage),
+        kind,
+        life: maxLife,
+        maxLife,
+      });
+      if (this.floatingDamagePool.length > 10) {
+        this.floatingDamagePool.shift();
+      }
+      this.lastHitTarget = {
+        id: targetId,
+        hp: Math.max(0, newHp ?? (actor?.hp ?? 0)),
+        maxHp: 100,
+        life: 2.2,
+      };
+      this.hudSyncAccum = 0.2;
+    }
+
     tacticalAudio.playHitmarker(kind);
   }
 
-  public notifyLocalDamaged(attackerId: string): void {
+  public notifyLocalDamaged(attackerId: string, damage = 20): void {
     const actor = this.remoteActors.get(attackerId);
-    if (!actor) return;
-    const dx = actor.targetPos.x - this.moveState.x;
-    const dz = actor.targetPos.z - this.moveState.z;
-    const worldAngle = Math.atan2(dx, -dz);
-    // Relative angle in radians (0 = straight ahead, +PI/2 = right, PI = behind)
-    this.damageAngle = worldAngle + this.moveState.yaw;
+    const relAngle = actor
+      ? computeRelativeDamageAngle(
+          actor.targetPos.x,
+          actor.targetPos.z,
+          this.moveState.x,
+          this.moveState.z,
+          this.moveState.yaw,
+        )
+      : Math.PI;
+    this.damageAngle = relAngle;
+    this.damageFlash = Math.min(1, Math.max(this.damageFlash, 0.82));
+    const res = upsertDirectionalDamageIndicator(
+      this.activeDamageIndicators,
+      this.damageIndicatorId,
+      relAngle,
+      damage,
+      1.4,
+      5,
+    );
+    this.activeDamageIndicators = res.nextList;
+    this.damageIndicatorId = res.usedId;
+    this.hudSyncAccum = 0.2;
   }
 
   // Mobile / Touch Input API
@@ -902,6 +989,7 @@ export class ArenaEngine {
 
     this.localTpRig = {
       id: this.localPlayerId,
+      name: 'Operative',
       characterId: this.localCharacterId,
       isBot: false,
       root: inst.root,
@@ -921,6 +1009,46 @@ export class ArenaEngine {
       fireRecoil: 0,
       tpMuzzleFlashTimer: 0,
     };
+  }
+
+  private upgradeFallbackRemoteActors(): void {
+    if (!assetRegistry.getCached('soldier')) return;
+    for (const [id, actor] of this.remoteActors.entries()) {
+      if (actor.characterInstance.isGlb) continue;
+      const upgraded = this.createRemoteActor({
+        id: actor.id,
+        name: actor.name,
+        characterId: actor.characterId,
+        isBot: actor.isBot,
+        x: actor.targetPos.x,
+        y: actor.targetPos.y,
+        z: actor.targetPos.z,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        yaw: actor.targetYaw,
+        pitch: actor.targetPitch,
+        hp: actor.hp,
+        maxHp: 100,
+        kills: 0,
+        deaths: 0,
+        score: 0,
+        alive: actor.alive,
+        crouching: false,
+        sliding: false,
+        grounded: true,
+        respawnTimer: 0,
+        weaponId: actor.characterInstance.equippedWeaponId,
+      });
+      upgraded.hurtFlashTimer = actor.hurtFlashTimer;
+      upgraded.koTimer = actor.koTimer;
+      upgraded.speed = actor.speed;
+      upgraded.fireRecoil = actor.fireRecoil;
+      upgraded.tpMuzzleFlashTimer = actor.tpMuzzleFlashTimer;
+      upgraded.root.visible = actor.alive;
+      this.removeRemoteActor(actor);
+      this.remoteActors.set(id, upgraded);
+    }
   }
 
   private createRemoteActor(p: NetPlayerState): RemoteActorVisual {
@@ -946,6 +1074,7 @@ export class ArenaEngine {
 
     return {
       id: p.id,
+      name: p.name,
       characterId: p.characterId,
       isBot: p.isBot,
       root: inst.root,
@@ -1563,6 +1692,21 @@ export class ArenaEngine {
       this.damageFlash = Math.max(0, this.damageFlash - realDt * 2.0);
       if (this.damageFlash === 0) this.damageAngle = null;
     }
+    if (this.activeDamageIndicators.length > 0) {
+      this.activeDamageIndicators = stepDirectionalDamageIndicators(this.activeDamageIndicators, realDt);
+    }
+    for (let i = this.floatingDamagePool.length - 1; i >= 0; i--) {
+      const f = this.floatingDamagePool[i];
+      f.life -= realDt;
+      f.worldPos.y += realDt * 0.9;
+      if (f.life <= 0) {
+        this.floatingDamagePool.splice(i, 1);
+      }
+    }
+    if (this.lastHitTarget) {
+      this.lastHitTarget.life -= realDt;
+      if (this.lastHitTarget.life <= 0) this.lastHitTarget = null;
+    }
     if (this.trauma > 0) this.trauma = Math.max(0, this.trauma - realDt * 2.8);
     if (this.muzzleFlashTimer > 0) {
       this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - realDt);
@@ -1757,12 +1901,60 @@ export class ArenaEngine {
       });
     }
 
-    // Throttled HUD telemetry update at 10Hz
+    // Throttled HUD telemetry update (30Hz when damage indicators animate, 10Hz otherwise)
+    const hudInterval =
+      this.floatingDamagePool.length > 0 || this.activeDamageIndicators.length > 0 || this.lastHitTarget
+        ? 0.033
+        : 0.1;
     this.hudSyncAccum += realDt;
-    if (this.hudSyncAccum >= 0.1) {
+    if (this.hudSyncAccum >= hudInterval) {
       this.hudSyncAccum = 0;
       const spec = WEAPONS[this.weaponId];
       const speedMs = Math.hypot(this.moveState.vx, this.moveState.vz);
+
+      const floatingDamageNumbers: FloatingDamageHudItem[] = [];
+      for (const f of this.floatingDamagePool) {
+        _projVec.copy(f.worldPos).project(this.camera);
+        if (_projVec.z >= 1 || _projVec.z <= -1) continue;
+        const xPct = (_projVec.x * 0.5 + 0.5) * 100 + f.jitterX * 4;
+        const yPct = (-_projVec.y * 0.5 + 0.5) * 100;
+        if (xPct < -5 || xPct > 105 || yPct < -5 || yPct > 105) continue;
+        const ratio = Math.max(0, Math.min(1, f.life / f.maxLife));
+        floatingDamageNumbers.push({
+          id: f.id,
+          xPct,
+          yPct,
+          amount: f.amount,
+          kind: f.kind,
+          opacity: Math.min(1, ratio * 1.4),
+          scale: ratio > 0.8 ? 1.18 : 1.0,
+        });
+      }
+
+      let targetHealthBar: TargetHealthHudItem | null = null;
+      if (this.lastHitTarget) {
+        const targetActor = this.remoteActors.get(this.lastHitTarget.id);
+        if (targetActor && targetActor.alive) {
+          _projVec
+            .set(targetActor.root.position.x, targetActor.root.position.y + 2.12, targetActor.root.position.z)
+            .project(this.camera);
+          if (_projVec.z > -1 && _projVec.z < 1) {
+            const xPct = (_projVec.x * 0.5 + 0.5) * 100;
+            const yPct = (-_projVec.y * 0.5 + 0.5) * 100;
+            if (xPct >= 4 && xPct <= 96 && yPct >= 4 && yPct <= 92) {
+              targetHealthBar = {
+                name: targetActor.name,
+                hp: Math.max(0, targetActor.hp),
+                maxHp: this.lastHitTarget.maxHp,
+                xPct,
+                yPct,
+                opacity: Math.min(1, this.lastHitTarget.life * 1.5),
+              };
+            }
+          }
+        }
+      }
+
       this.callbacks.onHudUpdate({
         hp: this.localHp,
         maxHp: this.localMaxHp,
@@ -1784,6 +1976,9 @@ export class ArenaEngine {
         hitmarkerKind: this.hitmarkerKind,
         damageFlash: this.damageFlash,
         damageAngle: this.damageAngle,
+        damageIndicators: toDirectionalDamageHudItems(this.activeDamageIndicators),
+        floatingDamageNumbers,
+        targetHealthBar,
         killStreak: this.killStreak,
         pointerLocked: document.pointerLockElement === this.renderer.domElement,
         adsHeld: this.adsHeld,

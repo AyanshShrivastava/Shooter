@@ -39,6 +39,9 @@ const INITIAL_HUD: HudTelemetrySnapshot = {
   hitmarkerKind: 'none',
   damageFlash: 0,
   damageAngle: null,
+  damageIndicators: [],
+  floatingDamageNumbers: [],
+  targetHealthBar: null,
   killStreak: 0,
   pointerLocked: false,
   adsHeld: false,
@@ -134,9 +137,12 @@ export default function App() {
         damageDealtRef.current += msg.damage;
         engineRef.current?.notifyHitConfirm(
           msg.newHp <= 0 ? 'kill' : msg.isHeadshot ? 'crit' : 'hit',
+          msg.targetId,
+          msg.damage,
+          msg.newHp,
         );
       } else if (msg.targetId === myId && msg.attackerId !== myId) {
-        engineRef.current?.notifyLocalDamaged(msg.attackerId);
+        engineRef.current?.notifyLocalDamaged(msg.attackerId, msg.damage);
       }
     },
     onMatchEnded: (ev) => {
