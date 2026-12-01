@@ -23,6 +23,24 @@ export interface RealSurfaceTextures {
   sidingRough: THREE.Texture;
   brickBump: THREE.CanvasTexture;
   asphaltBump: THREE.CanvasTexture;
+  wetAsphaltRough: THREE.CanvasTexture;
+  wetConcreteDiff: THREE.CanvasTexture;
+  wetConcreteNor: THREE.CanvasTexture;
+  wetConcreteRough: THREE.CanvasTexture;
+  corrugatedRedDiff: THREE.CanvasTexture;
+  corrugatedSteelDiff: THREE.CanvasTexture;
+  corrugatedNor: THREE.CanvasTexture;
+  corrugatedRough: THREE.CanvasTexture;
+  cargoRedDiff: THREE.CanvasTexture;
+  cargoSlateDiff: THREE.CanvasTexture;
+  cargoOliveDiff: THREE.CanvasTexture;
+  cargoNor: THREE.CanvasTexture;
+  cargoRough: THREE.CanvasTexture;
+  hazardBarrierDiff: THREE.CanvasTexture;
+  hazardBarrierNor: THREE.CanvasTexture;
+  hazardBarrierRough: THREE.CanvasTexture;
+  shutterDoorDiff: THREE.CanvasTexture;
+  shutterDoorNor: THREE.CanvasTexture;
   clapboardDiff: THREE.CanvasTexture;
   clapboardBump: THREE.CanvasTexture;
   stuccoDiff: THREE.CanvasTexture;
@@ -1060,6 +1078,518 @@ function createWindowPaneTextures(maxAniso: number): {
   return { dark: build(false), lit: build(true) };
 }
 
+function sampleSeamlessPuddleMask(u: number, v: number, seed: number): number {
+  const TAU = Math.PI * 2;
+  const wx =
+    u +
+    0.15 * Math.sin(v * TAU + seed * 1.1) +
+    0.08 * Math.cos((u + v) * TAU * 2 + seed * 0.7);
+  const wy =
+    v +
+    0.15 * Math.cos(u * TAU - seed * 0.8) +
+    0.08 * Math.sin((u - v) * TAU * 2 - seed * 1.3);
+
+  const f =
+    0.42 * Math.sin(wx * TAU * 2 + seed) * Math.cos(wy * TAU + seed * 0.5) +
+    0.27 * Math.sin((wx * 3 - wy * 2) * TAU + seed * 1.7) +
+    0.19 * Math.cos((wx * 2 + wy * 4) * TAU - seed * 0.9) +
+    0.12 * Math.sin((wx * 5 + wy * 3) * TAU + seed * 2.3);
+
+  const norm = (f + 1) * 0.5;
+  if (norm <= 0.57) return 0;
+  return Math.min(1, (norm - 0.57) / 0.22);
+}
+
+function deriveWetAsphaltRoughness(
+  source: CanvasImageSource,
+  size: number,
+  maxAniso: number,
+): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.drawImage(source, 0, 0, size, size);
+  const src = ctx.getImageData(0, 0, size, size).data;
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = size;
+  roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d')!;
+  const out = rCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    const vCoord = y / size;
+    for (let x = 0; x < size; x++) {
+      const uCoord = x / size;
+      const i = y * size + x;
+      const o = i * 4;
+      const lum = (0.299 * src[o] + 0.587 * src[o + 1] + 0.114 * src[o + 2]) / 255;
+      const dryRough = 0.76 + (1 - lum) * 0.2;
+
+      // Seamless irregular standing puddles + subtle damp wheel-track ruts
+      const puddle = sampleSeamlessPuddleMask(uCoord, vCoord, 2.4);
+      const wheelRut =
+        Math.exp(-Math.pow((uCoord - 0.31) / 0.085, 2)) +
+        Math.exp(-Math.pow((uCoord - 0.69) / 0.085, 2));
+      const wetness = Math.min(1, puddle * 0.95 + wheelRut * 0.22);
+
+      const finalRough = dryRough * (1 - wetness * 0.88) + 0.075 * wetness;
+      const v = Math.max(16, Math.min(248, Math.round(finalRough * 255)));
+      out.data[o] = v;
+      out.data[o + 1] = v;
+      out.data[o + 2] = v;
+      out.data[o + 3] = 255;
+    }
+  }
+  rCtx.putImageData(out, 0, 0);
+  return finalizeCanvasTex(roughCanvas, THREE.NoColorSpace, maxAniso);
+}
+
+function createWetConcreteMaps(maxAniso: number): {
+  diff: THREE.CanvasTexture;
+  nor: THREE.CanvasTexture;
+  rough: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const cDiff = document.createElement('canvas');
+  const cHeight = document.createElement('canvas');
+  const cRough = document.createElement('canvas');
+  cDiff.width = cHeight.width = cRough.width = size;
+  cDiff.height = cHeight.height = cRough.height = size;
+
+  const ctxD = cDiff.getContext('2d')!;
+  const ctxH = cHeight.getContext('2d')!;
+  const ctxR = cRough.getContext('2d')!;
+  const rand = makeRand(4141);
+
+  // Gritty weathered industrial concrete base
+  ctxD.fillStyle = '#4e545c';
+  ctxD.fillRect(0, 0, size, size);
+  ctxH.fillStyle = '#9a9a9a';
+  ctxH.fillRect(0, 0, size, size);
+  ctxR.fillStyle = '#dcdcdc';
+  ctxR.fillRect(0, 0, size, size);
+
+  // Concrete slab expansion seams (2x2 slabs)
+  const step = size / 2;
+  for (let r = 0; r < 2; r++) {
+    for (let col = 0; col < 2; col++) {
+      const v = 74 + Math.floor((rand() - 0.5) * 10);
+      ctxD.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+      ctxD.fillRect(col * step + 2, r * step + 2, step - 4, step - 4);
+    }
+  }
+
+  // Aggregate pitting & fine concrete grain
+  for (let i = 0; i < 9500; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const v = 54 + Math.floor(rand() * 52);
+    ctxD.fillStyle = `rgba(${v},${v + 2},${v + 4},0.34)`;
+    ctxD.fillRect(x, y, 2, 2);
+    const hv = 112 + Math.floor(rand() * 82);
+    ctxH.fillStyle = `rgb(${hv},${hv},${hv})`;
+    ctxH.fillRect(x, y, 2, 2);
+  }
+
+  // Subtle grime & mineral staining along slab edges
+  for (let i = 0; i < 18; i++) {
+    const sx = rand() * size;
+    const sy = rand() * size;
+    const sr = 24 + rand() * 52;
+    const sg = ctxD.createRadialGradient(sx, sy, 2, sx, sy, sr);
+    sg.addColorStop(0, 'rgba(64, 55, 45, 0.16)');
+    sg.addColorStop(1, 'rgba(64, 55, 45, 0)');
+    ctxD.fillStyle = sg;
+    ctxD.beginPath();
+    ctxD.arc(sx, sy, sr, 0, Math.PI * 2);
+    ctxD.fill();
+  }
+
+  // Slab joint crevices & jagged stress cracks
+  ctxD.strokeStyle = 'rgba(20, 22, 26, 0.65)';
+  ctxD.lineWidth = 2.5;
+  ctxH.strokeStyle = '#383838';
+  ctxH.lineWidth = 3.5;
+  for (let p = 0; p <= size; p += step) {
+    ctxD.beginPath();
+    ctxD.moveTo(p, 0);
+    ctxD.lineTo(p, size);
+    ctxD.moveTo(0, p);
+    ctxD.lineTo(size, p);
+    ctxD.stroke();
+
+    ctxH.beginPath();
+    ctxH.moveTo(p, 0);
+    ctxH.lineTo(p, size);
+    ctxH.moveTo(0, p);
+    ctxH.lineTo(size, p);
+    ctxH.stroke();
+  }
+
+  ctxD.lineWidth = 1.4;
+  ctxH.lineWidth = 1.8;
+  for (let c = 0; c < 14; c++) {
+    let cx = rand() * size;
+    let cy = rand() * size;
+    ctxD.beginPath();
+    ctxH.beginPath();
+    ctxD.moveTo(cx, cy);
+    ctxH.moveTo(cx, cy);
+    for (let seg = 0; seg < 7; seg++) {
+      cx += (rand() - 0.5) * 38;
+      cy += (rand() - 0.5) * 38;
+      ctxD.lineTo(cx, cy);
+      ctxH.lineTo(cx, cy);
+    }
+    ctxD.stroke();
+    ctxH.stroke();
+  }
+
+  // Seamless multi-octave FBM rainwater puddles (organic ragged shapes, subtle wet darkening, mirror roughness)
+  const diffImg = ctxD.getImageData(0, 0, size, size);
+  const heightImg = ctxH.getImageData(0, 0, size, size);
+  const roughImg = ctxR.getImageData(0, 0, size, size);
+  const dData = diffImg.data;
+  const hData = heightImg.data;
+  const rData = roughImg.data;
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const o = (y * size + x) * 4;
+      const wet = sampleSeamlessPuddleMask(u, v, 5.1);
+      const damp = Math.min(1, wet * 2.1);
+
+      const albedoScale = 1 - damp * 0.16 - wet * 0.14;
+      dData[o] = Math.round(dData[o] * albedoScale);
+      dData[o + 1] = Math.round(dData[o + 1] * albedoScale);
+      dData[o + 2] = Math.round(dData[o + 2] * albedoScale);
+
+      const roughVal = Math.round(220 * (1 - wet * 0.91) + 18 * wet);
+      rData[o] = roughVal;
+      rData[o + 1] = roughVal;
+      rData[o + 2] = roughVal;
+      rData[o + 3] = 255;
+
+      // Flatten surface micro-relief smoothly inside standing puddles
+      const flatBlend = wet * 0.86;
+      const hVal = Math.round(hData[o] * (1 - flatBlend) + 128 * flatBlend);
+      hData[o] = hVal;
+      hData[o + 1] = hVal;
+      hData[o + 2] = hVal;
+    }
+  }
+  ctxD.putImageData(diffImg, 0, 0);
+  ctxH.putImageData(heightImg, 0, 0);
+  ctxR.putImageData(roughImg, 0, 0);
+
+  const derived = deriveNormalAndRoughnessFromSource(cHeight, size, 1.9, 0.72, 0.22, false, maxAniso);
+  derived.rough.dispose();
+  return {
+    diff: finalizeCanvasTex(cDiff, THREE.SRGBColorSpace, maxAniso),
+    nor: derived.nor,
+    rough: finalizeCanvasTex(cRough, THREE.NoColorSpace, maxAniso),
+  };
+}
+
+function createCorrugatedMetalMaps(maxAniso: number): {
+  redDiff: THREE.CanvasTexture;
+  steelDiff: THREE.CanvasTexture;
+  nor: THREE.CanvasTexture;
+  rough: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const cRed = document.createElement('canvas');
+  const cSteel = document.createElement('canvas');
+  const cHeight = document.createElement('canvas');
+  cRed.width = cSteel.width = cHeight.width = size;
+  cRed.height = cSteel.height = cHeight.height = size;
+
+  const ctxR = cRed.getContext('2d')!;
+  const ctxS = cSteel.getContext('2d')!;
+  const ctxH = cHeight.getContext('2d')!;
+  const rand = makeRand(5252);
+
+  const ribs = 24;
+  for (let x = 0; x < size; x++) {
+    const wave = Math.sin((x / size) * Math.PI * 2 * ribs) * 0.5 + 0.5;
+    const hVal = Math.round(72 + wave * 155);
+    ctxH.fillStyle = `rgb(${hVal},${hVal},${hVal})`;
+    ctxH.fillRect(x, 0, 1, size);
+
+    // Subtle specular crest + valley shading on oxide-red and galvanized steel
+    const shade = 0.74 + wave * 0.34;
+    const rRed = Math.min(255, Math.round(118 * shade));
+    const gRed = Math.min(255, Math.round(46 * shade));
+    const bRed = Math.min(255, Math.round(42 * shade));
+    ctxR.fillStyle = `rgb(${rRed},${gRed},${bRed})`;
+    ctxR.fillRect(x, 0, 1, size);
+
+    const sBase = Math.min(255, Math.round(134 * shade));
+    ctxS.fillStyle = `rgb(${sBase},${sBase + 4},${sBase + 8})`;
+    ctxS.fillRect(x, 0, 1, size);
+  }
+
+  // Horizontal panel overlap seams + rivet dots
+  for (const seamY of [128, 256, 384]) {
+    ctxR.fillStyle = 'rgba(18, 12, 12, 0.55)';
+    ctxR.fillRect(0, seamY, size, 4);
+    ctxS.fillStyle = 'rgba(26, 30, 36, 0.5)';
+    ctxS.fillRect(0, seamY, size, 4);
+    ctxH.fillStyle = '#303030';
+    ctxH.fillRect(0, seamY, size, 4);
+
+    for (let rx = 10; rx < size; rx += 22) {
+      ctxR.fillStyle = 'rgba(32, 24, 22, 0.65)';
+      ctxR.fillRect(rx, seamY - 5, 3, 3);
+      ctxS.fillStyle = 'rgba(42, 48, 56, 0.65)';
+      ctxS.fillRect(rx, seamY - 5, 3, 3);
+    }
+  }
+
+  // Vertical rust drips, soot streaks & weathered galvanized oxidation
+  for (let i = 0; i < 160; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const w = 2 + rand() * 7;
+    const h = 28 + rand() * 140;
+    const rustAlpha = 0.14 + rand() * 0.28;
+    ctxR.fillStyle = rand() > 0.35 ? `rgba(68, 30, 20, ${rustAlpha})` : `rgba(145, 138, 132, 0.14)`;
+    ctxR.fillRect(x, y, w, h);
+
+    ctxS.fillStyle = rand() > 0.32 ? `rgba(92, 52, 32, ${rustAlpha * 0.9})` : `rgba(54, 60, 68, 0.22)`;
+    ctxS.fillRect(x, y, w, h);
+  }
+
+  // Fine surface grime
+  for (let i = 0; i < 2400; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    ctxR.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.08)';
+    ctxR.fillRect(x, y, 2, 3);
+    ctxS.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.07)';
+    ctxS.fillRect(x, y, 2, 3);
+  }
+
+  const derived = deriveNormalAndRoughnessFromSource(cHeight, size, 2.3, 0.54, 0.34, false, maxAniso);
+  return {
+    redDiff: finalizeCanvasTex(cRed, THREE.SRGBColorSpace, maxAniso),
+    steelDiff: finalizeCanvasTex(cSteel, THREE.SRGBColorSpace, maxAniso),
+    nor: derived.nor,
+    rough: derived.rough,
+  };
+}
+
+function createCargoContainerMaps(maxAniso: number): {
+  redDiff: THREE.CanvasTexture;
+  slateDiff: THREE.CanvasTexture;
+  oliveDiff: THREE.CanvasTexture;
+  nor: THREE.CanvasTexture;
+  rough: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const cHeight = document.createElement('canvas');
+  cHeight.width = size;
+  cHeight.height = size;
+  const ctxH = cHeight.getContext('2d')!;
+  const rand = makeRand(6363);
+
+  ctxH.fillStyle = '#909090';
+  ctxH.fillRect(0, 0, size, size);
+  for (let x = 28; x < size - 28; x += 20) {
+    ctxH.fillStyle = '#dcdcdc';
+    ctxH.fillRect(x, 28, 10, size - 56);
+    ctxH.fillStyle = '#585858';
+    ctxH.fillRect(x + 10, 28, 10, size - 56);
+  }
+  ctxH.strokeStyle = '#ffffff';
+  ctxH.lineWidth = 22;
+  ctxH.strokeRect(11, 11, size - 22, size - 22);
+
+  const paintContainerVariant = (baseRgb: [number, number, number], accentRust: string): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d')!;
+    const [br, bg, bb] = baseRgb;
+
+    ctx.fillStyle = `rgb(${br},${bg},${bb})`;
+    ctx.fillRect(0, 0, size, size);
+
+    // Ribbed shadow/highlight columns
+    for (let x = 28; x < size - 28; x += 20) {
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(x, 26, 8, size - 52);
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(x + 10, 26, 9, size - 52);
+    }
+
+    // Heavy structural perimeter rails & corner posts
+    ctx.strokeStyle = `rgb(${Math.max(18, br - 28)},${Math.max(18, bg - 26)},${Math.max(18, bb - 24)})`;
+    ctx.lineWidth = 24;
+    ctx.strokeRect(12, 12, size - 24, size - 24);
+
+    // Rust & edge abrasion
+    for (let i = 0; i < 95; i++) {
+      const rx = rand() * size;
+      const ry = rand() * size;
+      ctx.fillStyle = accentRust;
+      ctx.fillRect(rx, ry, 4 + rand() * 14, 12 + rand() * 48);
+    }
+
+    // Stenciled CARGO lettering & unit codes
+    ctx.save();
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.72)';
+    ctx.font = 'bold 42px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('CARGO', size * 0.5, size * 0.44);
+    ctx.font = 'bold 18px monospace';
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.56)';
+    ctx.fillText('SEC-04 // 40HC', size * 0.5, size * 0.53);
+    ctx.restore();
+
+    return finalizeCanvasTex(c, THREE.SRGBColorSpace, maxAniso, false);
+  };
+
+  const derived = deriveNormalAndRoughnessFromSource(cHeight, size, 2.2, 0.58, 0.28, false, maxAniso, false);
+  return {
+    redDiff: paintContainerVariant([114, 46, 38], 'rgba(72, 32, 18, 0.34)'),
+    slateDiff: paintContainerVariant([58, 68, 76], 'rgba(78, 46, 28, 0.3)'),
+    oliveDiff: paintContainerVariant([68, 76, 56], 'rgba(74, 44, 24, 0.3)'),
+    nor: derived.nor,
+    rough: derived.rough,
+  };
+}
+
+function createHazardBarrierMaps(maxAniso: number): {
+  diff: THREE.CanvasTexture;
+  nor: THREE.CanvasTexture;
+  rough: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const cDiff = document.createElement('canvas');
+  const cHeight = document.createElement('canvas');
+  cDiff.width = cHeight.width = size;
+  cDiff.height = cHeight.height = size;
+  const ctxD = cDiff.getContext('2d')!;
+  const ctxH = cHeight.getContext('2d')!;
+  const rand = makeRand(7474);
+
+  // Weathered chipped poured concrete Jersey barrier
+  ctxD.fillStyle = '#73767a';
+  ctxD.fillRect(0, 0, size, size);
+  ctxH.fillStyle = '#b4b4b4';
+  ctxH.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 6500; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const v = 88 + Math.floor(rand() * 48);
+    ctxD.fillStyle = `rgba(${v},${v + 1},${v + 2},0.42)`;
+    ctxD.fillRect(x, y, 2.5, 2.5);
+    const hv = 132 + Math.floor(rand() * 88);
+    ctxH.fillStyle = `rgb(${hv},${hv},${hv})`;
+    ctxH.fillRect(x, y, 2, 2);
+  }
+
+  // Diagonal black/amber hazard chevron stripe along lower third
+  const bandTop = Math.floor(size * 0.64);
+  const bandH = Math.floor(size * 0.24);
+  ctxD.save();
+  ctxD.beginPath();
+  ctxD.rect(0, bandTop, size, bandH);
+  ctxD.clip();
+  ctxD.fillStyle = '#a87c1e';
+  ctxD.fillRect(0, bandTop, size, bandH);
+  ctxD.fillStyle = '#1d1e20';
+  for (let x = -bandH; x < size + bandH; x += 64) {
+    ctxD.beginPath();
+    ctxD.moveTo(x, bandTop + bandH);
+    ctxD.lineTo(x + 32, bandTop + bandH);
+    ctxD.lineTo(x + 32 + bandH, bandTop);
+    ctxD.lineTo(x + bandH, bandTop);
+    ctxD.closePath();
+    ctxD.fill();
+  }
+  ctxD.restore();
+
+  // Chipped edge damage, water stains & bottom mud splatter
+  for (let i = 0; i < 55; i++) {
+    const cx = rand() * size;
+    const cy = rand() * (size * 0.22);
+    const r = 3 + rand() * 11;
+    ctxD.fillStyle = 'rgba(42, 44, 46, 0.55)';
+    ctxD.beginPath();
+    ctxD.arc(cx, cy, r, 0, Math.PI * 2);
+    ctxD.fill();
+    ctxH.fillStyle = '#404040';
+    ctxH.beginPath();
+    ctxH.arc(cx, cy, r, 0, Math.PI * 2);
+    ctxH.fill();
+  }
+
+  const mudGrad = ctxD.createLinearGradient(0, size * 0.72, 0, size);
+  mudGrad.addColorStop(0, 'rgba(34, 30, 26, 0)');
+  mudGrad.addColorStop(1, 'rgba(28, 25, 22, 0.68)');
+  ctxD.fillStyle = mudGrad;
+  ctxD.fillRect(0, size * 0.72, size, size * 0.28);
+
+  const derived = deriveNormalAndRoughnessFromSource(cHeight, size, 2.1, 0.82, 0.14, false, maxAniso);
+  return {
+    diff: finalizeCanvasTex(cDiff, THREE.SRGBColorSpace, maxAniso),
+    nor: derived.nor,
+    rough: derived.rough,
+  };
+}
+
+function createShutterDoorMaps(maxAniso: number): {
+  diff: THREE.CanvasTexture;
+  nor: THREE.CanvasTexture;
+} {
+  const size = 256;
+  const cDiff = document.createElement('canvas');
+  const cHeight = document.createElement('canvas');
+  cDiff.width = cHeight.width = size;
+  cDiff.height = cHeight.height = size;
+  const ctxD = cDiff.getContext('2d')!;
+  const ctxH = cHeight.getContext('2d')!;
+  const rand = makeRand(8585);
+
+  const slats = 18;
+  const sh = size / slats;
+  for (let s = 0; s < slats; s++) {
+    const y = s * sh;
+    const grad = ctxD.createLinearGradient(0, y, 0, y + sh);
+    grad.addColorStop(0, '#5a626c');
+    grad.addColorStop(0.35, '#8c949e');
+    grad.addColorStop(0.85, '#68707a');
+    grad.addColorStop(1, '#262b31');
+    ctxD.fillStyle = grad;
+    ctxD.fillRect(0, y, size, sh);
+
+    const hGrad = ctxH.createLinearGradient(0, y, 0, y + sh);
+    hGrad.addColorStop(0, '#707070');
+    hGrad.addColorStop(0.4, '#dcdcdc');
+    hGrad.addColorStop(0.9, '#909090');
+    hGrad.addColorStop(1, '#262626');
+    ctxH.fillStyle = hGrad;
+    ctxH.fillRect(0, y, size, sh);
+  }
+  for (let i = 0; i < 65; i++) {
+    ctxD.fillStyle = 'rgba(48, 36, 26, 0.18)';
+    ctxD.fillRect(rand() * size, rand() * size, 3 + rand() * 8, 14 + rand() * 48);
+  }
+  const derived = deriveNormalAndRoughnessFromSource(cHeight, size, 2.2, 0.56, 0.28, false, maxAniso);
+  derived.rough.dispose();
+  return {
+    diff: finalizeCanvasTex(cDiff, THREE.SRGBColorSpace, maxAniso, false),
+    nor: derived.nor,
+  };
+}
+
 export function preloadRealSurfaceTextures(renderer: THREE.WebGLRenderer): Promise<void> {
   if (realPreloadPromise) return realPreloadPromise;
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
@@ -1093,6 +1623,7 @@ export function preloadRealSurfaceTextures(renderer: THREE.WebGLRenderer): Promi
       const m = deriveNormalAndRoughnessFromSource(asphalt.image as CanvasImageSource, 512, 0.85, 0.72, 0.2, false, maxAniso);
       surfaces.asphaltNor = m.nor;
       surfaces.asphaltRough = m.rough;
+      surfaces.wetAsphaltRough = deriveWetAsphaltRoughness(asphalt.image as CanvasImageSource, 512, maxAniso);
     }
     if (grass?.image) {
       const m = deriveNormalAndRoughnessFromSource(grass.image as CanvasImageSource, 512, 1.15, 0.8, 0.16, false, maxAniso);
@@ -1130,9 +1661,19 @@ export function getRealSurfaceTextures(renderer: THREE.WebGLRenderer): RealSurfa
     const bark = createBarkMaps(maxAniso);
     const leafCard = createBotanicalLeafClusterMaps(maxAniso);
     const soil = createSoilMaps(maxAniso);
+    const wetConcrete = createWetConcreteMaps(maxAniso);
+    const corrugated = createCorrugatedMetalMaps(maxAniso);
+    const cargo = createCargoContainerMaps(maxAniso);
+    const hazardBarrier = createHazardBarrierMaps(maxAniso);
+    const shutterDoor = createShutterDoorMaps(maxAniso);
 
     const brickDerived = deriveNormalAndRoughnessFromSource(brickBump.image, 512, 1.85, 0.78, 0.18, false, maxAniso);
     const asphaltDerived = deriveNormalAndRoughnessFromSource(asphaltBump.image, 512, 0.85, 0.72, 0.2, false, maxAniso);
+    const wetAsphaltRough = deriveWetAsphaltRoughness(
+      (loadedAsphalt?.image as CanvasImageSource | undefined) ?? asphaltBump.image,
+      512,
+      maxAniso,
+    );
     const concreteDerived = deriveNormalAndRoughnessFromSource(plaza.bump.image, 512, 1.05, 0.74, 0.2, false, maxAniso);
     const sidingDerived = deriveNormalAndRoughnessFromSource(clap.bump.image, 512, 1.2, 0.64, 0.22, false, maxAniso);
     const grassTex = createFoliageTexture(maxAniso);
@@ -1156,6 +1697,24 @@ export function getRealSurfaceTextures(renderer: THREE.WebGLRenderer): RealSurfa
       sidingRough: sidingDerived.rough,
       brickBump,
       asphaltBump,
+      wetAsphaltRough,
+      wetConcreteDiff: wetConcrete.diff,
+      wetConcreteNor: wetConcrete.nor,
+      wetConcreteRough: wetConcrete.rough,
+      corrugatedRedDiff: corrugated.redDiff,
+      corrugatedSteelDiff: corrugated.steelDiff,
+      corrugatedNor: corrugated.nor,
+      corrugatedRough: corrugated.rough,
+      cargoRedDiff: cargo.redDiff,
+      cargoSlateDiff: cargo.slateDiff,
+      cargoOliveDiff: cargo.oliveDiff,
+      cargoNor: cargo.nor,
+      cargoRough: cargo.rough,
+      hazardBarrierDiff: hazardBarrier.diff,
+      hazardBarrierNor: hazardBarrier.nor,
+      hazardBarrierRough: hazardBarrier.rough,
+      shutterDoorDiff: shutterDoor.diff,
+      shutterDoorNor: shutterDoor.nor,
       clapboardDiff: clap.diff,
       clapboardBump: clap.bump,
       stuccoDiff: stucco.diff,

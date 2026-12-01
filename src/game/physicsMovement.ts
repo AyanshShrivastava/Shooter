@@ -64,6 +64,7 @@ export interface CharacterMoveInput {
   jumpJustPressed: boolean;
   sprintHeld: boolean;
   crouchHeld: boolean;
+  slideJustPressed?: boolean;
   dashJustPressed: boolean;
 }
 
@@ -300,13 +301,14 @@ export function stepCharacterMovement(
 
   const horizSpeed = Math.hypot(state.vx, state.vz);
 
-  // Slide initiation (Unreal-style tactical crouch slide when moving briskly)
+  // Slide initiation (responsive tap-to-slide or sprint-crouch slide)
+  const wantSlide =
+    Boolean(input.slideJustPressed) || (input.crouchHeld && horizSpeed > 5.5);
   if (
-    input.crouchHeld &&
+    wantSlide &&
     !state.sliding &&
     state.grounded &&
-    state.slideCooldownTimer <= 0 &&
-    horizSpeed > 6.5
+    state.slideCooldownTimer <= 0
   ) {
     state.sliding = true;
     state.slideTimer = MOVE_CONFIG.slideDuration;
@@ -314,9 +316,12 @@ export function stepCharacterMovement(
     if (wishLen > 0.1) {
       state.slideDirX = wishX;
       state.slideDirZ = wishZ;
-    } else {
+    } else if (horizSpeed > 0.5) {
       state.slideDirX = state.vx / horizSpeed;
       state.slideDirZ = state.vz / horizSpeed;
+    } else {
+      state.slideDirX = fwdX;
+      state.slideDirZ = fwdZ;
     }
     state.vx = state.slideDirX * MOVE_CONFIG.slideSpeed;
     state.vz = state.slideDirZ * MOVE_CONFIG.slideSpeed;
@@ -324,7 +329,7 @@ export function stepCharacterMovement(
 
   if (state.sliding) {
     state.slideTimer -= dt;
-    if (state.slideTimer <= 0 || !input.crouchHeld) {
+    if (state.slideTimer <= 0) {
       state.sliding = false;
     }
   }

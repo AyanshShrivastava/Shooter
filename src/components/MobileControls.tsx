@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
+  ArrowDownRight,
+  ArrowUp,
   Crosshair,
   Focus,
   MessageSquare,
@@ -13,13 +15,14 @@ interface MobileControlsProps {
   activeWeapon: WeaponId;
   adsHeld: boolean;
   autoFireEnabled: boolean;
+  sliding?: boolean;
   rotatedLandscape?: boolean;
   onMove: (x: number, y: number, sprint: boolean) => void;
   onLook: (dx: number, dy: number) => void;
   onFireChange: (firing: boolean) => void;
   onToggleAds: () => void;
   onToggleAutoFire: () => void;
-  onJump: () => void;
+  onJumpChange: (held: boolean) => void;
   onDash: () => void;
   onSlideChange: (sliding: boolean) => void;
   onReload: () => void;
@@ -32,13 +35,14 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   activeWeapon,
   adsHeld,
   autoFireEnabled,
+  sliding = false,
   rotatedLandscape = false,
   onMove,
   onLook,
   onFireChange,
   onToggleAds,
   onToggleAutoFire,
-  onJump,
+  onJumpChange,
   onDash,
   onSlideChange,
   onReload,
@@ -64,6 +68,12 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   const aimPointerId = useRef<number | null>(null);
   const aimLastPos = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const aimDragDist = useRef<number>(0);
+
+  const jumpPointerId = useRef<number | null>(null);
+  const [jumpPressed, setJumpPressed] = useState(false);
+
+  const slidePointerId = useRef<number | null>(null);
+  const [slidePressed, setSlidePressed] = useState(false);
 
   const MAX_RADIUS = 42;
 
@@ -129,6 +139,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   };
 
   const handleShootDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     shootPointerId.current = e.pointerId;
@@ -157,6 +168,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   };
 
   const handleAimDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     aimPointerId.current = e.pointerId;
@@ -187,11 +199,45 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
     }
   };
 
+  const handleJumpDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    jumpPointerId.current = e.pointerId;
+    setJumpPressed(true);
+    onJumpChange(true);
+  };
+
+  const handleJumpUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (jumpPointerId.current !== e.pointerId) return;
+    e.stopPropagation();
+    jumpPointerId.current = null;
+    setJumpPressed(false);
+    onJumpChange(false);
+  };
+
+  const handleSlideDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    slidePointerId.current = e.pointerId;
+    setSlidePressed(true);
+    onSlideChange(true);
+  };
+
+  const handleSlideUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (slidePointerId.current !== e.pointerId) return;
+    e.stopPropagation();
+    slidePointerId.current = null;
+    setSlidePressed(false);
+    onSlideChange(false);
+  };
+
   return (
     <div className="absolute inset-0 z-20 pointer-events-none select-none">
       {/* Right-half touch aim surface (behind action buttons) */}
       <div
-        className="absolute right-0 top-14 bottom-0 w-[56%] pointer-events-auto touch-none"
+        className="absolute right-0 top-14 bottom-0 w-[58%] pointer-events-auto touch-none"
         aria-label="Touch aim area"
         onPointerDown={handleLookDown}
         onPointerMove={handleLookMove}
@@ -203,7 +249,9 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
       <button
         type="button"
         onPointerDown={(e) => {
+          e.preventDefault();
           e.stopPropagation();
+          e.currentTarget.setPointerCapture(e.pointerId);
           onFireChange(true);
         }}
         onPointerUp={(e) => {
@@ -212,14 +260,14 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         }}
         onPointerCancel={() => onFireChange(false)}
         aria-label="Left fire button"
-        className="absolute left-4 bottom-36 w-12 h-12 rounded-2xl bg-amber-500/85 border-2 border-amber-300 text-zinc-950 font-bold flex items-center justify-center shadow-lg pointer-events-auto active:scale-95"
+        className="absolute left-4 bottom-36 w-12 h-12 rounded-2xl bg-amber-500/90 border-2 border-amber-300 text-zinc-950 font-bold flex items-center justify-center shadow-lg pointer-events-auto touch-none active:scale-95"
       >
         <Crosshair className="w-6 h-6" />
       </button>
 
       {/* Left Virtual Movement Thumbstick */}
       <div
-        className="absolute left-4 bottom-4 w-28 h-28 rounded-full border-2 border-zinc-400/35 bg-zinc-950/50 flex items-center justify-center pointer-events-auto touch-none"
+        className="absolute left-4 bottom-4 w-28 h-28 rounded-full border-2 border-zinc-400/35 bg-zinc-950/55 flex items-center justify-center pointer-events-auto touch-none"
         aria-label="Movement joystick"
         onPointerDown={handleJoyDown}
         onPointerMove={handleJoyMove}
@@ -229,9 +277,9 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         <div
           className={`w-11 h-11 rounded-full border-2 transition-colors flex items-center justify-center text-[9px] font-bold ${
             knob.sprint
-              ? 'bg-amber-500/85 border-amber-200 text-zinc-950'
+              ? 'bg-amber-500/90 border-amber-200 text-zinc-950'
               : knob.active
-                ? 'bg-cyan-400/80 border-cyan-200 text-zinc-950'
+                ? 'bg-cyan-400/85 border-cyan-200 text-zinc-950'
                 : 'bg-zinc-200/35 border-zinc-300/60 text-zinc-100'
           }`}
           style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
@@ -240,8 +288,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         </div>
       </div>
 
-      {/* Bottom-Center Compact Horizontal Weapon Selector Strip */}
-      <div className="flex items-center gap-1 @2xl:gap-1.5 absolute bottom-2.5 left-1/2 -translate-x-1/2 pointer-events-auto">
+      {/* Bottom-Center Weapon Selector Strip on wide tablets/screens (phones use SWAP + tappable ammo readout) */}
+      <div className="hidden @2xl:flex items-center gap-1.5 absolute bottom-3 left-1/2 -translate-x-1/2 pointer-events-auto">
         {WEAPON_ORDER.map((wId) => {
           const spec = WEAPONS[wId];
           const active = wId === activeWeapon;
@@ -249,15 +297,16 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             <button
               key={wId}
               type="button"
-              onClick={(e) => {
+              onPointerDown={(e) => {
+                e.preventDefault();
                 e.stopPropagation();
                 onSelectWeapon(wId);
               }}
               aria-label={`Select ${spec.name}`}
-              className={`h-8 @2xl:h-10 px-2 @2xl:px-2.5 rounded-lg @2xl:rounded-xl border text-[10px] @2xl:text-[11px] font-bold transition-colors whitespace-nowrap active:scale-95 ${
+              className={`h-9 px-2.5 rounded-xl border text-[11px] font-bold transition-colors whitespace-nowrap touch-none active:scale-95 ${
                 active
                   ? 'bg-amber-500 border-amber-300 text-zinc-950'
-                  : 'bg-zinc-950/85 border-zinc-700 text-zinc-200'
+                  : 'bg-zinc-950/88 border-zinc-700 text-zinc-200'
               }`}
             >
               {spec.name.split(' ')[0]}
@@ -266,69 +315,77 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         })}
       </div>
 
-      {/* Right Thumb Shooter Control Arc (>= 44px touch targets) */}
-      <div className="absolute right-4 bottom-3 flex flex-col items-end gap-2 pointer-events-none">
+      {/* Right Thumb Shooter Control Arc (all instant pointerDown + multi-touch safe) */}
+      <div className="absolute right-3.5 bottom-3.5 flex flex-col items-end gap-2 pointer-events-none">
         {/* Upper Tactical Row: Chat, Swap, Reload, Slide, Jump */}
-        <div className="flex items-center gap-2 pointer-events-auto">
+        <div className="flex items-end gap-2 pointer-events-auto">
           <button
             type="button"
-            onClick={(e) => {
+            onPointerDown={(e) => {
+              e.preventDefault();
               e.stopPropagation();
               onOpenChat();
             }}
             aria-label="Open match chat"
-            className="w-11 h-11 rounded-xl bg-zinc-900/85 border border-zinc-600/80 text-zinc-100 flex items-center justify-center active:scale-95"
+            className="w-11 h-11 rounded-xl bg-zinc-900/90 border border-zinc-600/80 text-zinc-100 flex items-center justify-center touch-none active:scale-95"
           >
             <MessageSquare className="w-4 h-4" />
           </button>
           <button
             type="button"
-            onClick={(e) => {
+            onPointerDown={(e) => {
+              e.preventDefault();
               e.stopPropagation();
               onSwapWeapon();
             }}
             aria-label="Switch weapon"
-            className="@2xl:hidden h-11 px-2.5 rounded-xl bg-zinc-900/85 border border-zinc-600/80 text-[11px] font-bold text-zinc-100 active:scale-95"
+            className="@2xl:hidden h-11 px-2.5 rounded-xl bg-zinc-900/90 border border-zinc-600/80 text-[11px] font-bold text-zinc-100 touch-none active:scale-95"
           >
             SWAP
           </button>
           <button
             type="button"
-            onClick={(e) => {
+            onPointerDown={(e) => {
+              e.preventDefault();
               e.stopPropagation();
               onReload();
             }}
             aria-label="Reload weapon"
-            className="w-11 h-11 rounded-xl bg-zinc-900/85 border border-zinc-600/80 text-zinc-100 flex items-center justify-center active:scale-95"
+            className="w-11 h-11 rounded-xl bg-zinc-900/90 border border-zinc-600/80 text-zinc-100 flex items-center justify-center touch-none active:scale-95"
           >
             <RotateCw className="w-4 h-4" />
           </button>
           <button
             type="button"
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onSlideChange(true);
-            }}
-            onPointerUp={(e) => {
-              e.stopPropagation();
-              onSlideChange(false);
-            }}
-            onPointerCancel={() => onSlideChange(false)}
+            onPointerDown={handleSlideDown}
+            onPointerUp={handleSlideUp}
+            onPointerCancel={handleSlideUp}
             aria-label="Slide or crouch"
-            className="h-11 px-3 rounded-xl bg-zinc-900/85 border border-zinc-600/80 text-[11px] font-bold text-zinc-100 active:bg-cyan-600/75"
+            aria-pressed={slidePressed || sliding}
+            className={`h-12 px-3 rounded-2xl border-2 text-[10px] font-bold flex flex-col items-center justify-center touch-none transition-colors ${
+              slidePressed || sliding
+                ? 'bg-amber-500 border-amber-200 text-zinc-950 scale-95'
+                : 'bg-zinc-900/90 border-zinc-600/85 text-zinc-100'
+            }`}
           >
-            SLIDE
+            <ArrowDownRight className="w-4 h-4" />
+            <span className="leading-none mt-0.5">SLIDE</span>
           </button>
           <button
             type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onJump();
-            }}
+            onPointerDown={handleJumpDown}
+            onPointerUp={handleJumpUp}
+            onPointerCancel={handleJumpUp}
             aria-label="Jump"
-            className="w-12 h-12 rounded-2xl bg-zinc-900/85 border border-zinc-500/80 text-[11px] font-bold text-zinc-100 active:bg-zinc-700"
+            aria-pressed={jumpPressed}
+            className={`w-14 h-14 rounded-2xl border-2 text-[10px] font-extrabold flex flex-col items-center justify-center touch-none transition-colors shadow-md ${
+              jumpPressed
+                ? 'bg-cyan-400 border-cyan-100 text-zinc-950 scale-95'
+                : 'bg-zinc-900/92 border-zinc-400/80 text-zinc-50'
+            }`}
           >
-            JUMP
+            <ArrowUp className="w-5 h-5" />
+            <span className="leading-none mt-0.5">JUMP</span>
           </button>
         </div>
 
@@ -336,28 +393,30 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
         <div className="flex items-end gap-2 pointer-events-auto">
           <button
             type="button"
-            onClick={(e) => {
+            onPointerDown={(e) => {
+              e.preventDefault();
               e.stopPropagation();
               onToggleAutoFire();
             }}
             aria-label="Toggle auto-fire"
             aria-pressed={autoFireEnabled}
-            className={`w-11 h-11 rounded-xl border text-[10px] font-bold flex flex-col items-center justify-center transition-colors active:scale-95 ${
+            className={`w-11 h-11 rounded-xl border text-[10px] font-bold flex flex-col items-center justify-center transition-colors touch-none active:scale-95 ${
               autoFireEnabled
                 ? 'bg-emerald-500 border-emerald-200 text-zinc-950'
-                : 'bg-zinc-900/85 border-zinc-600/80 text-zinc-300'
+                : 'bg-zinc-900/90 border-zinc-600/80 text-zinc-300'
             }`}
           >
             <span>AUTO</span>
           </button>
           <button
             type="button"
-            onClick={(e) => {
+            onPointerDown={(e) => {
+              e.preventDefault();
               e.stopPropagation();
               onDash();
             }}
             aria-label="Tactical dash"
-            className="w-12 h-12 rounded-2xl bg-zinc-900/85 border border-cyan-500/75 text-cyan-300 flex flex-col items-center justify-center active:bg-cyan-600/70"
+            className="w-12 h-12 rounded-2xl bg-zinc-900/90 border border-cyan-500/75 text-cyan-300 flex flex-col items-center justify-center touch-none active:bg-cyan-600/70 active:scale-95"
           >
             <Zap className="w-4 h-4" />
             <span className="text-[9px] font-bold leading-none mt-0.5">DASH</span>
@@ -370,10 +429,10 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             onPointerCancel={(e) => handleAimUp(e, true)}
             aria-label="Aim down sights"
             aria-pressed={adsHeld}
-            className={`w-13 h-13 rounded-2xl border-2 flex flex-col items-center justify-center transition-colors touch-none active:scale-95 ${
+            className={`w-14 h-14 rounded-2xl border-2 flex flex-col items-center justify-center transition-colors touch-none active:scale-95 ${
               adsHeld
                 ? 'bg-cyan-500 border-cyan-200 text-zinc-950'
-                : 'bg-zinc-900/85 border-zinc-500/80 text-zinc-100'
+                : 'bg-zinc-900/90 border-zinc-500/85 text-zinc-100'
             }`}
           >
             <Focus className="w-5 h-5" />

@@ -428,7 +428,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
       {/* Bottom Safe-Margin Flat Control Hint (hidden on short landscape phones) */}
       <div className="text-center text-xs text-zinc-400 hud-text-stroke pointer-events-none hidden @5xl:block shrink-0">
-        WASD Move · Space Jump · Shift Sprint · C Slide · Q Dash · 1-4 Weapons · V 1st/3rd Cam · T Chat
+        WASD Move · Space Jump · Q Slide · E Dash · Shift Sprint · 1-4 Weapons · L Lock Aim · V 1st/3rd Cam · T Chat
       </div>
 
       {/* Host Custom Server Modal */}

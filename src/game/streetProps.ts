@@ -142,7 +142,7 @@ function createAsphaltRoadTexture(
         ctx.drawImage(asphaltImg, tx * step, ty * step, step + 1, step + 1);
       }
     }
-    ctx.fillStyle = 'rgba(20, 24, 30, 0.22)';
+    ctx.fillStyle = 'rgba(14, 17, 22, 0.28)';
     ctx.fillRect(0, 0, size, size);
   } else {
     ctx.fillStyle = '#2b3038';
@@ -210,7 +210,7 @@ function createIntersectionTexture(
         ctx.drawImage(asphaltImg, tx * step, ty * step, step + 1, step + 1);
       }
     }
-    ctx.fillStyle = 'rgba(20, 24, 30, 0.22)';
+    ctx.fillStyle = 'rgba(14, 17, 22, 0.28)';
     ctx.fillRect(0, 0, size, size);
   } else {
     ctx.fillStyle = '#2a2f37';
@@ -287,22 +287,25 @@ export function buildRoadNetworkAndSidewalks(
   const padTex = surfaces.concreteDiff ?? surfaces.concretePlazaDiff;
   disposables.push(roadTexZ);
 
+  const useWetAsphalt = map.id === 'tilted-boulevard' || map.id === 'dusty-highway';
+  const roadRoughSource = useWetAsphalt ? surfaces.wetAsphaltRough : surfaces.asphaltRough;
+
   for (const r of roads) {
     if (r.dir === 'intersection') {
       const intTex = createIntersectionTexture(renderer, r.crosswalks ?? ['n', 's', 'e', 'w']);
       const intNor = surfaces.asphaltNor.clone();
       intNor.needsUpdate = true;
       intNor.repeat.set(3, 3);
-      const intRough = surfaces.asphaltRough.clone();
+      const intRough = roadRoughSource.clone();
       intRough.needsUpdate = true;
-      intRough.repeat.set(3, 3);
+      intRough.repeat.set(useWetAsphalt ? 1 : 3, useWetAsphalt ? 1 : 3);
       const intMat = new THREE.MeshStandardMaterial({
         map: intTex,
         normalMap: intNor,
-        normalScale: new THREE.Vector2(0.42, 0.42),
+        normalScale: new THREE.Vector2(0.46, 0.46),
         roughnessMap: intRough,
-        roughness: 0.88,
-        metalness: 0.06,
+        roughness: useWetAsphalt ? 0.94 : 0.88,
+        metalness: useWetAsphalt ? 0.12 : 0.06,
         polygonOffset: true,
         polygonOffsetFactor: -3,
         polygonOffsetUnits: -3,
@@ -351,16 +354,16 @@ export function buildRoadNetworkAndSidewalks(
       const rNor = surfaces.asphaltNor.clone();
       rNor.needsUpdate = true;
       rNor.repeat.set(3, Math.max(3, length / 4));
-      const rRough = surfaces.asphaltRough.clone();
+      const rRough = roadRoughSource.clone();
       rRough.needsUpdate = true;
-      rRough.repeat.copy(rNor.repeat);
+      rRough.repeat.set(useWetAsphalt ? 1 : 3, useWetAsphalt ? Math.max(1, length / 18) : Math.max(3, length / 4));
       const roadMat = new THREE.MeshStandardMaterial({
         map: rTex,
         normalMap: rNor,
-        normalScale: new THREE.Vector2(0.42, 0.42),
+        normalScale: new THREE.Vector2(0.46, 0.46),
         roughnessMap: rRough,
-        roughness: 0.88,
-        metalness: 0.06,
+        roughness: useWetAsphalt ? 0.94 : 0.88,
+        metalness: useWetAsphalt ? 0.12 : 0.06,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
@@ -458,8 +461,8 @@ export function buildBuildingFacadeAndRoof(
   darkMat: THREE.Material,
 ): void {
   const surfaces = getRealSurfaceTextures(renderer);
-  // 1) Window grids & ground-floor storefronts / porches
-  if (b.facade) {
+  // 1) Window grids & ground-floor storefronts / porches / industrial corrugated bays
+  if (b.facade && b.facade !== 'industrial') {
     const startY = b.facade === 'suburban' ? b.y + 1.8 : b.y + 3.6;
     const maxWindowY = b.y + b.h - 0.9;
     const floorStep = 2.55;
@@ -762,9 +765,167 @@ export function buildBuildingFacadeAndRoof(
         disposables.push(chimGeo, chimMat, capGeo);
       }
     }
+  } else if (b.facade === 'industrial') {
+    // Two-story corrugated industrial cladding (lower galvanized steel + upper faded oxide-red),
+    // recessed roll-up freight bay shutter, 2nd-story gallery railings, AC unit & exhaust duct
+    const faceZSide = b.z >= 0 ? -1 : 1;
+    const faceXSide = b.x >= 0 ? -1 : 1;
+    const faceAlongZ = b.roofStyle !== 'gable-x';
+
+    if (b.h >= 5.2) {
+      const upperH = b.h * 0.52;
+      const upperGeo = new RoundedBoxGeometry(b.w + 0.08, upperH, b.d + 0.08, 1, 0.04);
+      const upperMat = new THREE.MeshStandardMaterial({
+        map: surfaces.corrugatedRedDiff,
+        normalMap: surfaces.corrugatedNor,
+        normalScale: new THREE.Vector2(1.15, 1.15),
+        roughnessMap: surfaces.corrugatedRough,
+        color: 0xffffff,
+        roughness: 0.78,
+        metalness: 0.36,
+      });
+      const upper = new THREE.Mesh(upperGeo, upperMat);
+      upper.position.set(b.x, b.y + b.h - upperH * 0.5 - 0.02, b.z);
+      upper.castShadow = true;
+      upper.receiveShadow = true;
+      root.add(upper);
+      disposables.push(upperGeo, upperMat);
+    }
+
+    // Horizontal steel structural belly band & lower concrete splash plinth
+    const bandGeo = new THREE.BoxGeometry(b.w + 0.16, 0.18, b.d + 0.16);
+    const band = new THREE.Mesh(bandGeo, darkMat);
+    band.position.set(b.x, b.y + b.h * 0.48, b.z);
+    root.add(band);
+    disposables.push(bandGeo);
+
+    const spanWidth = faceAlongZ ? b.w : b.d;
+    const bayW = Math.min(3.4, spanWidth * 0.42);
+    const bayH = Math.min(3.05, b.h * 0.42);
+    const wallPos = faceAlongZ
+      ? b.z + faceZSide * (b.d * 0.5 + 0.07)
+      : b.x + faceXSide * (b.w * 0.5 + 0.07);
+
+    if (spanWidth >= 3.8 && b.h >= 5.0) {
+      // Recessed loading bay dark interior + upper rolled shutter door
+      const recessGeo = faceAlongZ
+        ? new THREE.BoxGeometry(bayW, bayH, 0.12)
+        : new THREE.BoxGeometry(0.12, bayH, bayW);
+      const recessMat = new THREE.MeshStandardMaterial({
+        color: 0x0f1318,
+        roughness: 0.92,
+        metalness: 0.12,
+      });
+      const recess = new THREE.Mesh(recessGeo, recessMat);
+      recess.position.set(
+        faceAlongZ ? b.x : wallPos,
+        b.y + bayH * 0.5 + 0.04,
+        faceAlongZ ? wallPos : b.z,
+      );
+
+      const shutterH = bayH * 0.36;
+      const shutterGeo = faceAlongZ
+        ? new THREE.BoxGeometry(bayW * 0.94, shutterH, 0.15)
+        : new THREE.BoxGeometry(0.15, shutterH, bayW * 0.94);
+      const shutterMat = new THREE.MeshStandardMaterial({
+        map: surfaces.shutterDoorDiff,
+        normalMap: surfaces.shutterDoorNor,
+        normalScale: new THREE.Vector2(1.1, 1.1),
+        color: 0xd0d6de,
+        roughness: 0.66,
+        metalness: 0.48,
+      });
+      const shutter = new THREE.Mesh(shutterGeo, shutterMat);
+      shutter.position.set(
+        faceAlongZ ? b.x : wallPos + faceXSide * 0.02,
+        b.y + bayH - shutterH * 0.5,
+        faceAlongZ ? wallPos + faceZSide * 0.02 : b.z,
+      );
+
+      const lintelGeo = faceAlongZ
+        ? new THREE.BoxGeometry(bayW + 0.44, 0.22, 0.24)
+        : new THREE.BoxGeometry(0.24, 0.22, bayW + 0.44);
+      const lintel = new THREE.Mesh(lintelGeo, darkMat);
+      lintel.position.set(
+        faceAlongZ ? b.x : wallPos,
+        b.y + bayH + 0.12,
+        faceAlongZ ? wallPos : b.z,
+      );
+      root.add(recess, shutter, lintel);
+      disposables.push(recessGeo, recessMat, shutterGeo, shutterMat, lintelGeo);
+    }
+
+    // 2nd-story gallery observation windows + vertical safety railings + wall AC condenser & exhaust duct
+    if (b.h >= 6.4 && spanWidth >= 4.0) {
+      const galY = b.y + b.h * 0.64;
+      const winW = Math.min(2.6, spanWidth * 0.28);
+      const winH = 1.25;
+      for (const offset of spanWidth >= 9 ? [-spanWidth * 0.24, spanWidth * 0.22] : [0]) {
+        const wx = faceAlongZ ? b.x + offset : wallPos;
+        const wz = faceAlongZ ? wallPos : b.z + offset;
+        facadeAcc.litGlass.push({
+          px: wx,
+          py: galY,
+          pz: wz,
+          sx: faceAlongZ ? winW : 0.1,
+          sy: winH,
+          sz: faceAlongZ ? 0.1 : winW,
+        });
+        facadeAcc.frames.push({
+          px: wx,
+          py: galY - winH * 0.5 - 0.06,
+          pz: wz,
+          sx: faceAlongZ ? winW + 0.24 : 0.2,
+          sy: 0.12,
+          sz: faceAlongZ ? 0.2 : winW + 0.24,
+        });
+        // Thin vertical gallery safety balusters
+        for (let r = -2; r <= 2; r++) {
+          const rOff = (r / 2.5) * (winW * 0.45);
+          facadeAcc.frames.push({
+            px: faceAlongZ ? wx + rOff : wx + faceXSide * 0.08,
+            py: galY - 0.22,
+            pz: faceAlongZ ? wz + faceZSide * 0.08 : wz + rOff,
+            sx: 0.05,
+            sy: 0.72,
+            sz: 0.05,
+          });
+        }
+      }
+
+      // Exterior wall-mounted AC condenser box & galvanized vertical exhaust pipe
+      const acSide = spanWidth * 0.36;
+      const acX = faceAlongZ ? b.x - acSide : wallPos + faceXSide * 0.24;
+      const acZ = faceAlongZ ? wallPos + faceZSide * 0.24 : b.z - acSide;
+      const acGeo = new RoundedBoxGeometry(0.76, 0.58, 0.42, 1, 0.04);
+      const acMesh = new THREE.Mesh(acGeo, steelMat);
+      acMesh.position.set(acX, b.y + b.h * 0.58, acZ);
+      if (!faceAlongZ) acMesh.rotation.y = Math.PI / 2;
+      acMesh.castShadow = true;
+
+      const fanGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.06, 12);
+      fanGeo.rotateX(Math.PI / 2);
+      const fanMesh = new THREE.Mesh(fanGeo, darkMat);
+      fanMesh.position.set(
+        faceAlongZ ? acX : acX + faceXSide * 0.2,
+        b.y + b.h * 0.58,
+        faceAlongZ ? acZ + faceZSide * 0.2 : acZ,
+      );
+      if (!faceAlongZ) fanMesh.rotation.y = Math.PI / 2;
+
+      const ductGeo = new THREE.BoxGeometry(0.32, b.h * 0.42, 0.28);
+      const ductMesh = new THREE.Mesh(ductGeo, steelMat);
+      ductMesh.position.set(
+        faceAlongZ ? acX : wallPos + faceXSide * 0.12,
+        b.y + b.h * 0.78,
+        faceAlongZ ? wallPos + faceZSide * 0.12 : acZ,
+      );
+      root.add(acMesh, fanMesh, ductMesh);
+      disposables.push(acGeo, fanGeo, ductGeo);
+    }
   }
 
-  // 2) Roof Styles (Real asphalt shingles + ridge caps, no flatShading toys)
+  // 2) Roof Styles (Real asphalt shingles or corrugated steel for industrial buildings)
   const roofStyle = b.roofStyle;
   if (!roofStyle || roofStyle === 'flat') return;
 
@@ -789,14 +950,15 @@ export function buildBuildingFacadeAndRoof(
       }
       uvAttr.needsUpdate = true;
     }
+    const isIndustrialRoof = b.facade === 'industrial';
     const roofMat = new THREE.MeshStandardMaterial({
-      map: surfaces.shingleDiff,
-      normalMap: surfaces.shingleNor,
-      normalScale: new THREE.Vector2(1.25, 1.25),
-      roughnessMap: surfaces.shingleRough,
-      color: b.color === '#b91c1c' ? 0x94a3b8 : 0xcbd5e1,
-      roughness: 0.84,
-      metalness: 0.08,
+      map: isIndustrialRoof ? surfaces.corrugatedSteelDiff : surfaces.shingleDiff,
+      normalMap: isIndustrialRoof ? surfaces.corrugatedNor : surfaces.shingleNor,
+      normalScale: new THREE.Vector2(1.2, 1.2),
+      roughnessMap: isIndustrialRoof ? surfaces.corrugatedRough : surfaces.shingleRough,
+      color: isIndustrialRoof ? 0xb5bec7 : b.color === '#b91c1c' ? 0x94a3b8 : 0xcbd5e1,
+      roughness: isIndustrialRoof ? 0.72 : 0.84,
+      metalness: isIndustrialRoof ? 0.45 : 0.08,
     });
     const roof = new THREE.Mesh(roofGeo, roofMat);
     roof.position.set(b.x, b.y + b.h, b.z);
@@ -807,7 +969,7 @@ export function buildBuildingFacadeAndRoof(
     roof.receiveShadow = true;
 
     const ridgeGeo = new THREE.BoxGeometry(roofStyle === 'gable-x' ? run + 0.1 : 0.24, 0.16, roofStyle === 'gable-x' ? 0.24 : run + 0.1);
-    const ridge = new THREE.Mesh(ridgeGeo, darkMat);
+    const ridge = new THREE.Mesh(ridgeGeo, isIndustrialRoof ? steelMat : darkMat);
     ridge.position.set(b.x, b.y + b.h + roofH + 0.02, b.z);
     root.add(roof, ridge);
     disposables.push(roofGeo, roofMat, ridgeGeo);
@@ -1060,13 +1222,13 @@ function createVehicleMesh(
 ): THREE.Group {
   const g = new THREE.Group();
 
-  // Real-world automotive satin-gloss paint & deep smoked tinted glazing
+  // Real-world automotive weathered satin paint & smoked tinted glazing
   const bodyMat = new THREE.MeshPhysicalMaterial({
     color: bodyHex,
-    roughness: 0.38,
-    metalness: 0.16,
-    clearcoat: 0.32,
-    clearcoatRoughness: 0.26,
+    roughness: 0.44,
+    metalness: 0.14,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.34,
   });
   const glassMat = new THREE.MeshStandardMaterial({
     color: 0x0b121c,
@@ -1079,9 +1241,9 @@ function createVehicleMesh(
     metalness: 0.06,
   });
   const rimMat = new THREE.MeshStandardMaterial({
-    color: 0xd8dee6,
-    roughness: 0.24,
-    metalness: 0.86,
+    color: 0x9aa3ad,
+    roughness: 0.34,
+    metalness: 0.82,
   });
   const rotorMat = new THREE.MeshStandardMaterial({
     color: 0x64748b,
@@ -1096,24 +1258,24 @@ function createVehicleMesh(
   const headlightMat = new THREE.MeshStandardMaterial({
     color: 0xfef9c3,
     emissive: 0xfde047,
-    emissiveIntensity: 0.68,
-    roughness: 0.14,
-  });
-  const amberMat = new THREE.MeshStandardMaterial({
-    color: 0xf59e0b,
-    emissive: 0xd97706,
-    emissiveIntensity: 0.45,
-    roughness: 0.2,
-  });
-  const taillightMat = new THREE.MeshStandardMaterial({
-    color: 0xef4444,
-    emissive: 0xdc2626,
-    emissiveIntensity: 0.72,
+    emissiveIntensity: 0.24,
     roughness: 0.18,
   });
+  const amberMat = new THREE.MeshStandardMaterial({
+    color: 0xd97706,
+    emissive: 0xb45309,
+    emissiveIntensity: 0.2,
+    roughness: 0.24,
+  });
+  const taillightMat = new THREE.MeshStandardMaterial({
+    color: 0xb91c1c,
+    emissive: 0x991b1b,
+    emissiveIntensity: 0.28,
+    roughness: 0.22,
+  });
   const plateMat = new THREE.MeshStandardMaterial({
-    color: 0xf1f5f9,
-    roughness: 0.5,
+    color: 0xd8dee6,
+    roughness: 0.56,
   });
   disposables.push(
     bodyMat,
@@ -1490,8 +1652,8 @@ function createBusShelterMesh(disposables: Array<{ dispose: () => void }>): THRE
 
 function createHydrantMesh(disposables: Array<{ dispose: () => void }>): THREE.Group {
   const g = new THREE.Group();
-  const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42, metalness: 0.35 });
-  const capMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.7 });
+  const redMat = new THREE.MeshStandardMaterial({ color: 0x7c2d26, roughness: 0.56, metalness: 0.25 });
+  const capMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.45, metalness: 0.55 });
   const bodyGeo = new THREE.CylinderGeometry(0.16, 0.2, 0.75, 8);
   const domeGeo = new THREE.SphereGeometry(0.18, 8, 6);
   const nozzleGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.46, 6);
@@ -1531,8 +1693,8 @@ function createMailboxMesh(disposables: Array<{ dispose: () => void }>): THREE.G
 
 function createTrashBinMesh(disposables: Array<{ dispose: () => void }>): THREE.Group {
   const g = new THREE.Group();
-  const binMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.55, metalness: 0.3 });
-  const lidMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.5 });
+  const binMat = new THREE.MeshStandardMaterial({ color: 0x334139, roughness: 0.68, metalness: 0.22 });
+  const lidMat = new THREE.MeshStandardMaterial({ color: 0x293038, roughness: 0.55, metalness: 0.4 });
   const binGeo = new THREE.CylinderGeometry(0.32, 0.28, 0.92, 8);
   const lidGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.14, 8);
   const bin = new THREE.Mesh(binGeo, binMat);
@@ -1789,8 +1951,8 @@ export function addCitySkylineBackdrop(
     map: surfaces.skyscraperDiff,
     roughnessMap: surfaces.skyscraperRough,
     color: 0xffffff,
-    roughness: 0.42,
-    metalness: 0.55,
+    roughness: 0.56,
+    metalness: 0.32,
   });
   const crownGeo = new THREE.BoxGeometry(8.2, 1.8, 8.2);
   const crownMat = new THREE.MeshStandardMaterial({
@@ -1800,12 +1962,9 @@ export function addCitySkylineBackdrop(
   });
   const spireGeo = new THREE.CylinderGeometry(0.05, 0.14, 5.2, 6);
 
-  const towers = new THREE.InstancedMesh(towerGeo, towerMat, towerCount);
-  const crowns = new THREE.InstancedMesh(crownGeo, crownMat, towerCount);
-  const spires = new THREE.InstancedMesh(spireGeo, crownMat, towerCount);
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
-  const palette = [0xdbe6f2, 0xe2e8f0, 0xc8d7e8, 0xf1f5f9, 0xd4dfec];
+  const palette = [0x8e99a6, 0x7c8691, 0xa3acb8, 0x96a0ab, 0x858f9c];
 
   let s = 313;
   const rand = () => {
@@ -1813,46 +1972,72 @@ export function addCitySkylineBackdrop(
     return (s - 1) / 2147483646;
   };
 
+  interface TowerEntry {
+    px: number;
+    pz: number;
+    h: number;
+    sx: number;
+    sy: number;
+    sz: number;
+    rotY: number;
+    hex: number;
+    hasSpire: boolean;
+  }
+  const towerEntries: TowerEntry[] = [];
   for (let i = 0; i < towerCount; i++) {
     const angle = (i / towerCount) * Math.PI * 2 + 0.14;
-    if (Math.abs(Math.sin(angle)) < 0.16 || Math.abs(Math.cos(angle)) < 0.16) {
-      dummy.scale.set(0, 0, 0);
-      dummy.updateMatrix();
-      towers.setMatrixAt(i, dummy.matrix);
-      crowns.setMatrixAt(i, dummy.matrix);
-      spires.setMatrixAt(i, dummy.matrix);
-      continue;
-    }
     const dist = map.halfExtent + 15 + (i % 3) * 14;
     const sy = 0.66 + rand() * 0.96;
-    const h = 38 * sy;
-    const px = Math.cos(angle) * dist;
-    const pz = Math.sin(angle) * dist;
     const sx = 0.85 + rand() * 0.62;
     const sz = 0.85 + rand() * 0.62;
-
-    // Sink skyscraper foundations by 8m below ground so towers never appear floating
-    dummy.position.set(px, h * 0.5 - 8, pz);
-    dummy.rotation.set(0, Math.round(rand() * 2) * (Math.PI / 4), 0);
-    dummy.scale.set(sx, sy, sz);
-    dummy.updateMatrix();
-    towers.setMatrixAt(i, dummy.matrix);
-    towers.setColorAt(i, tint.setHex(palette[i % palette.length]));
-
-    dummy.position.set(px, h - 8 + 0.85, pz);
-    dummy.scale.set(sx * 0.85, 1, sz * 0.85);
-    dummy.updateMatrix();
-    crowns.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(px, h - 8 + 4.2, pz);
-    dummy.scale.set(1, i % 3 === 0 ? 1 : 0, 1);
-    dummy.updateMatrix();
-    spires.setMatrixAt(i, dummy.matrix);
+    const rotY = Math.round(rand() * 2) * (Math.PI / 4);
+    if (Math.abs(Math.sin(angle)) < 0.16 || Math.abs(Math.cos(angle)) < 0.16) {
+      continue;
+    }
+    towerEntries.push({
+      px: Math.cos(angle) * dist,
+      pz: Math.sin(angle) * dist,
+      h: 38 * sy,
+      sx,
+      sy,
+      sz,
+      rotY,
+      hex: palette[i % palette.length],
+      hasSpire: i % 3 === 0,
+    });
   }
+
+  const spireEntries = towerEntries.filter((t) => t.hasSpire);
+  const towers = new THREE.InstancedMesh(towerGeo, towerMat, Math.max(1, towerEntries.length));
+  const crowns = new THREE.InstancedMesh(crownGeo, crownMat, Math.max(1, towerEntries.length));
+  const spires = new THREE.InstancedMesh(spireGeo, crownMat, Math.max(1, spireEntries.length));
+
+  towerEntries.forEach((t, idx) => {
+    // Sink skyscraper foundations by 8m below ground so towers never appear floating
+    dummy.position.set(t.px, t.h * 0.5 - 8, t.pz);
+    dummy.rotation.set(0, t.rotY, 0);
+    dummy.scale.set(t.sx, t.sy, t.sz);
+    dummy.updateMatrix();
+    towers.setMatrixAt(idx, dummy.matrix);
+    towers.setColorAt(idx, tint.setHex(t.hex));
+
+    dummy.position.set(t.px, t.h - 8 + 0.85, t.pz);
+    dummy.scale.set(t.sx * 0.85, 1, t.sz * 0.85);
+    dummy.updateMatrix();
+    crowns.setMatrixAt(idx, dummy.matrix);
+  });
+  spireEntries.forEach((t, idx) => {
+    dummy.position.set(t.px, t.h - 8 + 4.2, t.pz);
+    dummy.rotation.set(0, t.rotY, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    spires.setMatrixAt(idx, dummy.matrix);
+  });
   towers.computeBoundingSphere();
   crowns.computeBoundingSphere();
   spires.computeBoundingSphere();
-  root.add(towers, crowns, spires);
+  root.add(towers, crowns);
+  if (spireEntries.length > 0) root.add(spires);
   disposables.push(towerGeo, towerMat, crownGeo, crownMat, spireGeo);
 
   // Realistic urban boulevard street trees with iron tree grates & multi-lobe canopies
@@ -1969,12 +2154,6 @@ export function addSuburbanTreesBackdrop(
     metalness: 0.03,
   });
 
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
-  const branches = new THREE.InstancedMesh(branchGeo, trunkMat, treeCount * 2);
-  const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treeCount * 6);
-  trunks.castShadow = true;
-  crowns.castShadow = true;
-  crowns.receiveShadow = true;
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
   const leafPalette = [0xf4fae4, 0xdcedb4, 0xc7e291, 0xe8f5ca, 0xf2ca78];
@@ -1985,30 +2164,43 @@ export function addSuburbanTreesBackdrop(
     return (s - 1) / 2147483646;
   };
 
+  interface TreeEntry {
+    px: number;
+    pz: number;
+    sc: number;
+    yaw: number;
+    baseHex: number;
+  }
+  const treeEntries: TreeEntry[] = [];
   for (let i = 0; i < treeCount; i++) {
     const a = (i / treeCount) * Math.PI * 2 + (rand() - 0.5) * 0.14;
     if (Math.abs(Math.sin(a)) < 0.14 || Math.abs(Math.cos(a)) < 0.14) {
-      dummy.scale.set(0, 0, 0);
-      dummy.updateMatrix();
-      trunks.setMatrixAt(i, dummy.matrix);
-      branches.setMatrixAt(i * 2, dummy.matrix);
-      branches.setMatrixAt(i * 2 + 1, dummy.matrix);
-      for (let l = 0; l < 6; l++) {
-        crowns.setMatrixAt(i * 6 + l, dummy.matrix);
-      }
       continue;
     }
     const dist = map.halfExtent + 5.5 + rand() * 22;
     const sc = 0.88 + rand() * 0.68;
-    const px = Math.cos(a) * dist;
-    const pz = Math.sin(a) * dist;
-    const yaw = rand() * Math.PI * 2;
+    treeEntries.push({
+      px: Math.cos(a) * dist,
+      pz: Math.sin(a) * dist,
+      sc,
+      yaw: rand() * Math.PI * 2,
+      baseHex: leafPalette[i % leafPalette.length],
+    });
+  }
 
+  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, Math.max(1, treeEntries.length));
+  const branches = new THREE.InstancedMesh(branchGeo, trunkMat, Math.max(1, treeEntries.length * 2));
+  const crowns = new THREE.InstancedMesh(crownGeo, crownMat, Math.max(1, treeEntries.length * 6));
+  trunks.castShadow = true;
+  crowns.castShadow = true;
+  crowns.receiveShadow = true;
+
+  treeEntries.forEach(({ px, pz, sc, yaw, baseHex }, idx) => {
     dummy.position.set(px, 1.55 * sc, pz);
     dummy.rotation.set(0, yaw, 0);
     dummy.scale.setScalar(sc);
     dummy.updateMatrix();
-    trunks.setMatrixAt(i, dummy.matrix);
+    trunks.setMatrixAt(idx, dummy.matrix);
 
     // Primary split limbs
     for (let b = 0; b < 2; b++) {
@@ -2021,7 +2213,7 @@ export function addSuburbanTreesBackdrop(
       dummy.rotation.set(0, yaw, -side * 0.52);
       dummy.scale.setScalar(sc);
       dummy.updateMatrix();
-      branches.setMatrixAt(i * 2 + b, dummy.matrix);
+      branches.setMatrixAt(idx * 2 + b, dummy.matrix);
     }
 
     const lobeOffsets: Array<[number, number, number, number]> = [
@@ -2032,21 +2224,22 @@ export function addSuburbanTreesBackdrop(
       [-0.32 * sc, 3.7 * sc, -0.8 * sc, 0.88],
       [0.08 * sc, 4.7 * sc, -0.08 * sc, 0.84],
     ];
-    const baseHex = leafPalette[i % leafPalette.length];
     for (let l = 0; l < 6; l++) {
       const [ox, oy, oz, lScale] = lobeOffsets[l];
       dummy.position.set(px + ox, oy, pz + oz);
       dummy.rotation.set((rand() - 0.5) * 0.25, rand() * Math.PI, (rand() - 0.5) * 0.2);
       dummy.scale.setScalar(sc * lScale);
       dummy.updateMatrix();
-      crowns.setMatrixAt(i * 6 + l, dummy.matrix);
-      crowns.setColorAt(i * 6 + l, tint.setHex(baseHex).offsetHSL(0, 0, (l - 2.5) * 0.025));
+      crowns.setMatrixAt(idx * 6 + l, dummy.matrix);
+      crowns.setColorAt(idx * 6 + l, tint.setHex(baseHex).offsetHSL(0, 0, (l - 2.5) * 0.025));
     }
-  }
+  });
   trunks.computeBoundingSphere();
   branches.computeBoundingSphere();
   crowns.computeBoundingSphere();
-  root.add(trunks, branches, crowns);
+  if (treeEntries.length > 0) {
+    root.add(trunks, branches, crowns);
+  }
   disposables.push(trunkGeo, branchGeo, trunkMat, crownGeo, crownMat);
 }
 
@@ -2063,10 +2256,6 @@ export function addDesertHighwayBackdrop(
   const cactusArmGeo = new THREE.CapsuleGeometry(0.16, 0.85, 4, 8);
   const cactusMat = new THREE.MeshStandardMaterial({ color: 0x265e2d, roughness: 0.84 });
 
-  const mesas = new THREE.InstancedMesh(mesaBaseGeo, mesaMat, count);
-  const mesaCaps = new THREE.InstancedMesh(mesaCapGeo, mesaMat, count);
-  const cacti = new THREE.InstancedMesh(cactusTrunkGeo, cactusMat, count);
-  const cactusArms = new THREE.InstancedMesh(cactusArmGeo, cactusMat, count * 2);
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
 
@@ -2076,64 +2265,423 @@ export function addDesertHighwayBackdrop(
     return (s - 1) / 2147483646;
   };
 
+  interface DesertEntry {
+    a: number;
+    dist: number;
+    sx: number;
+    sy: number;
+    mesaYaw: number;
+    baseLightness: number;
+    capLightness: number;
+    cd: number;
+    cs: number;
+    cactusYaw: number;
+  }
+  const desertEntries: DesertEntry[] = [];
   for (let i = 0; i < count; i++) {
     const a = (i / count) * Math.PI * 2 + (rand() - 0.5) * 0.16;
     if (Math.abs(Math.sin(a)) < 0.16) {
-      dummy.scale.set(0, 0, 0);
-      dummy.updateMatrix();
-      mesas.setMatrixAt(i, dummy.matrix);
-      mesaCaps.setMatrixAt(i, dummy.matrix);
-      cacti.setMatrixAt(i, dummy.matrix);
-      cactusArms.setMatrixAt(i * 2, dummy.matrix);
-      cactusArms.setMatrixAt(i * 2 + 1, dummy.matrix);
       continue;
     }
-    const dist = map.halfExtent + 10 + rand() * 24;
-    const sx = 0.9 + rand() * 1.3;
-    const sy = 0.8 + rand() * 1.5;
-    const mx = Math.cos(a) * dist;
-    const mz = Math.sin(a) * dist;
-
-    dummy.position.set(mx, 2.9 * sy, mz);
-    dummy.rotation.set(0, rand() * Math.PI, 0);
-    dummy.scale.set(sx, sy, sx * 0.88);
-    dummy.updateMatrix();
-    mesas.setMatrixAt(i, dummy.matrix);
-    mesas.setColorAt(i, tint.setHex(0x9c4a26).offsetHSL(0, 0, (rand() - 0.5) * 0.08));
-
-    dummy.position.set(mx, 6.9 * sy, mz);
-    dummy.scale.set(sx * 0.92, sy * 0.95, sx * 0.84);
-    dummy.updateMatrix();
-    mesaCaps.setMatrixAt(i, dummy.matrix);
-    mesaCaps.setColorAt(i, tint.setHex(0xb45c32).offsetHSL(0, 0, (rand() - 0.5) * 0.08));
-
-    const cd = map.halfExtent + 5 + rand() * 12;
-    const cs = 0.8 + rand() * 0.55;
-    const cx = Math.cos(a + 0.1) * cd;
-    const cz = Math.sin(a + 0.1) * cd;
-    const rotY = rand() * Math.PI;
-    dummy.position.set(cx, 1.55 * cs, cz);
-    dummy.rotation.set(0, rotY, 0);
-    dummy.scale.setScalar(cs);
-    dummy.updateMatrix();
-    cacti.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(cx + Math.cos(rotY) * 0.45 * cs, 1.85 * cs, cz - Math.sin(rotY) * 0.45 * cs);
-    dummy.rotation.set(0, rotY, -0.35);
-    dummy.scale.setScalar(cs);
-    dummy.updateMatrix();
-    cactusArms.setMatrixAt(i * 2, dummy.matrix);
-
-    dummy.position.set(cx - Math.cos(rotY) * 0.42 * cs, 1.45 * cs, cz + Math.sin(rotY) * 0.42 * cs);
-    dummy.rotation.set(0, rotY, 0.35);
-    dummy.scale.setScalar(cs * 0.9);
-    dummy.updateMatrix();
-    cactusArms.setMatrixAt(i * 2 + 1, dummy.matrix);
+    desertEntries.push({
+      a,
+      dist: map.halfExtent + 10 + rand() * 24,
+      sx: 0.9 + rand() * 1.3,
+      sy: 0.8 + rand() * 1.5,
+      mesaYaw: rand() * Math.PI,
+      baseLightness: (rand() - 0.5) * 0.08,
+      capLightness: (rand() - 0.5) * 0.08,
+      cd: map.halfExtent + 5 + rand() * 12,
+      cs: 0.8 + rand() * 0.55,
+      cactusYaw: rand() * Math.PI,
+    });
   }
+
+  const mesas = new THREE.InstancedMesh(mesaBaseGeo, mesaMat, Math.max(1, desertEntries.length));
+  const mesaCaps = new THREE.InstancedMesh(mesaCapGeo, mesaMat, Math.max(1, desertEntries.length));
+  const cacti = new THREE.InstancedMesh(cactusTrunkGeo, cactusMat, Math.max(1, desertEntries.length));
+  const cactusArms = new THREE.InstancedMesh(cactusArmGeo, cactusMat, Math.max(1, desertEntries.length * 2));
+
+  desertEntries.forEach((d, idx) => {
+    const mx = Math.cos(d.a) * d.dist;
+    const mz = Math.sin(d.a) * d.dist;
+
+    dummy.position.set(mx, 2.9 * d.sy, mz);
+    dummy.rotation.set(0, d.mesaYaw, 0);
+    dummy.scale.set(d.sx, d.sy, d.sx * 0.88);
+    dummy.updateMatrix();
+    mesas.setMatrixAt(idx, dummy.matrix);
+    mesas.setColorAt(idx, tint.setHex(0x9c4a26).offsetHSL(0, 0, d.baseLightness));
+
+    dummy.position.set(mx, 6.9 * d.sy, mz);
+    dummy.scale.set(d.sx * 0.92, d.sy * 0.95, d.sx * 0.84);
+    dummy.updateMatrix();
+    mesaCaps.setMatrixAt(idx, dummy.matrix);
+    mesaCaps.setColorAt(idx, tint.setHex(0xb45c32).offsetHSL(0, 0, d.capLightness));
+
+    const cx = Math.cos(d.a + 0.1) * d.cd;
+    const cz = Math.sin(d.a + 0.1) * d.cd;
+    const rotY = d.cactusYaw;
+    dummy.position.set(cx, 1.55 * d.cs, cz);
+    dummy.rotation.set(0, rotY, 0);
+    dummy.scale.setScalar(d.cs);
+    dummy.updateMatrix();
+    cacti.setMatrixAt(idx, dummy.matrix);
+
+    dummy.position.set(cx + Math.cos(rotY) * 0.45 * d.cs, 1.85 * d.cs, cz - Math.sin(rotY) * 0.45 * d.cs);
+    dummy.rotation.set(0, rotY, -0.35);
+    dummy.scale.setScalar(d.cs);
+    dummy.updateMatrix();
+    cactusArms.setMatrixAt(idx * 2, dummy.matrix);
+
+    dummy.position.set(cx - Math.cos(rotY) * 0.42 * d.cs, 1.45 * d.cs, cz + Math.sin(rotY) * 0.42 * d.cs);
+    dummy.rotation.set(0, rotY, 0.35);
+    dummy.scale.setScalar(d.cs * 0.9);
+    dummy.updateMatrix();
+    cactusArms.setMatrixAt(idx * 2 + 1, dummy.matrix);
+  });
   mesas.computeBoundingSphere();
   mesaCaps.computeBoundingSphere();
   cacti.computeBoundingSphere();
   cactusArms.computeBoundingSphere();
-  root.add(mesas, mesaCaps, cacti, cactusArms);
+  if (desertEntries.length > 0) {
+    root.add(mesas, mesaCaps, cacti, cactusArms);
+  }
   disposables.push(mesaBaseGeo, mesaCapGeo, mesaMat, cactusTrunkGeo, cactusArmGeo, cactusMat);
+}
+
+/**
+ * Builds monumental photorealistic industrial combat-yard scenery outside the playable arena perimeter
+ * (two-story corrugated warehouses with shutter bays/AC/exhaust ducts/gallery railings, overhead steel
+ * truss catwalk pipe bridge, stacked CARGO shipping containers, and distant refinery towers/cranes).
+ */
+export function addIndustrialFoundryBackdrop(
+  map: ArenaMapSpec,
+  root: THREE.Group,
+  renderer: THREE.WebGLRenderer,
+  disposables: Array<{ dispose: () => void }>,
+): void {
+  const surfaces = getRealSurfaceTextures(renderer);
+  const ext = map.halfExtent;
+
+  const lowerSteelMat = new THREE.MeshStandardMaterial({
+    map: surfaces.corrugatedSteelDiff,
+    normalMap: surfaces.corrugatedNor,
+    normalScale: new THREE.Vector2(1.25, 1.25),
+    roughnessMap: surfaces.corrugatedRough,
+    color: 0xbec7d0,
+    roughness: 0.78,
+    metalness: 0.44,
+  });
+  const upperRedMat = new THREE.MeshStandardMaterial({
+    map: surfaces.corrugatedRedDiff,
+    normalMap: surfaces.corrugatedNor,
+    normalScale: new THREE.Vector2(1.25, 1.25),
+    roughnessMap: surfaces.corrugatedRough,
+    color: 0xffffff,
+    roughness: 0.78,
+    metalness: 0.34,
+  });
+  const darkSteelMat = new THREE.MeshStandardMaterial({
+    color: 0x242a32,
+    roughness: 0.64,
+    metalness: 0.56,
+  });
+  const galvMat = new THREE.MeshStandardMaterial({
+    color: 0x76808a,
+    roughness: 0.52,
+    metalness: 0.64,
+  });
+  const warmWindowMat = new THREE.MeshStandardMaterial({
+    color: 0x3b352c,
+    emissive: 0xd99b52,
+    emissiveIntensity: 0.42,
+    roughness: 0.35,
+  });
+  const darkRecessMat = new THREE.MeshStandardMaterial({
+    color: 0x0e1116,
+    roughness: 0.94,
+    metalness: 0.08,
+  });
+  const shutterMat = new THREE.MeshStandardMaterial({
+    map: surfaces.shutterDoorDiff,
+    normalMap: surfaces.shutterDoorNor,
+    normalScale: new THREE.Vector2(1.15, 1.15),
+    color: 0xcbd2da,
+    roughness: 0.68,
+    metalness: 0.48,
+  });
+  disposables.push(
+    lowerSteelMat,
+    upperRedMat,
+    darkSteelMat,
+    galvMat,
+    warmWindowMat,
+    darkRecessMat,
+    shutterMat,
+  );
+
+  // Helper to construct a 2-story corrugated steel warehouse with gable roof, bay shutter, gallery, AC & duct
+  const buildWarehouse = (
+    cx: number,
+    cz: number,
+    w: number,
+    h: number,
+    d: number,
+    rotY: number,
+  ) => {
+    const wh = new THREE.Group();
+    wh.position.set(cx, 0, cz);
+    wh.rotation.y = rotY;
+
+    const lowerH = h * 0.48;
+    const upperH = h * 0.52;
+    const lowerGeo = new RoundedBoxGeometry(w, lowerH, d, 1, 0.06);
+    const lowerMesh = new THREE.Mesh(lowerGeo, lowerSteelMat);
+    lowerMesh.position.y = lowerH * 0.5;
+    lowerMesh.castShadow = true;
+    lowerMesh.receiveShadow = true;
+
+    const upperGeo = new RoundedBoxGeometry(w + 0.08, upperH, d + 0.08, 1, 0.06);
+    const upperMesh = new THREE.Mesh(upperGeo, upperRedMat);
+    upperMesh.position.y = lowerH + upperH * 0.5;
+    upperMesh.castShadow = true;
+    upperMesh.receiveShadow = true;
+
+    // Gable corrugated steel roof
+    const roofH = Math.min(4.2, w * 0.22);
+    const shape = new THREE.Shape();
+    shape.moveTo(-(w + 1.2) * 0.5, 0);
+    shape.lineTo((w + 1.2) * 0.5, 0);
+    shape.lineTo(0, roofH);
+    shape.closePath();
+    const roofGeo = new THREE.ExtrudeGeometry(shape, { depth: d + 1.2, bevelEnabled: false });
+    roofGeo.translate(0, 0, -(d + 1.2) * 0.5);
+    const roofUv = roofGeo.attributes.uv;
+    if (roofUv) {
+      for (let i = 0; i < roofUv.count; i++) {
+        roofUv.setXY(i, roofUv.getX(i) * 0.25, roofUv.getY(i) * 0.25);
+      }
+      roofUv.needsUpdate = true;
+    }
+    const roofMesh = new THREE.Mesh(roofGeo, lowerSteelMat);
+    roofMesh.position.y = h;
+    roofMesh.castShadow = true;
+    roofMesh.receiveShadow = true;
+
+    // Ground-floor open loading bay + partially rolled steel shutter + interior steel framing
+    const bayW = Math.min(6.4, w * 0.28);
+    const bayH = lowerH * 0.84;
+    const bayGeo = new THREE.BoxGeometry(bayW, bayH, 0.35);
+    const bayMesh = new THREE.Mesh(bayGeo, darkRecessMat);
+    bayMesh.position.set(0, bayH * 0.5, d * 0.5 + 0.02);
+
+    const shutterH = bayH * 0.34;
+    const shutGeo = new THREE.BoxGeometry(bayW * 0.94, shutterH, 0.38);
+    const shutMesh = new THREE.Mesh(shutGeo, shutterMat);
+    shutMesh.position.set(0, bayH - shutterH * 0.5, d * 0.5 + 0.06);
+
+    const lintelGeo = new THREE.BoxGeometry(bayW + 0.8, 0.36, 0.5);
+    const lintelMesh = new THREE.Mesh(lintelGeo, darkSteelMat);
+    lintelMesh.position.set(0, bayH + 0.16, d * 0.5 + 0.08);
+
+    // 2nd-story observation gallery windows + vertical safety railings
+    const galY = lowerH + upperH * 0.42;
+    const winW = Math.min(5.2, w * 0.24);
+    const winH = 2.05;
+    const winGeo = new THREE.BoxGeometry(winW, winH, 0.28);
+    const railBarGeo = new THREE.BoxGeometry(0.06, 0.95, 0.06);
+    const sillGeo = new THREE.BoxGeometry(winW + 0.3, 0.14, 0.36);
+
+    for (const wx of [-w * 0.26, 0, w * 0.26]) {
+      const win = new THREE.Mesh(winGeo, wx === 0 ? warmWindowMat : darkRecessMat);
+      win.position.set(wx, galY, d * 0.5 + 0.08);
+      const sill = new THREE.Mesh(sillGeo, darkSteelMat);
+      sill.position.set(wx, galY - winH * 0.5, d * 0.5 + 0.12);
+      wh.add(win, sill);
+
+      for (let b = -4; b <= 4; b++) {
+        const bar = new THREE.Mesh(railBarGeo, darkSteelMat);
+        bar.position.set(wx + (b / 4.5) * (winW * 0.46), galY - 0.5, d * 0.5 + 0.2);
+        wh.add(bar);
+      }
+    }
+
+    // Wall-mounted AC condenser + galvanized exhaust duct + electrical junction box
+    const acGeo = new RoundedBoxGeometry(1.1, 0.85, 0.55, 1, 0.05);
+    const ac = new THREE.Mesh(acGeo, galvMat);
+    ac.position.set(-w * 0.39, lowerH + 1.25, d * 0.5 + 0.26);
+    const fanGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.08, 12);
+    fanGeo.rotateX(Math.PI / 2);
+    const fan = new THREE.Mesh(fanGeo, darkSteelMat);
+    fan.position.set(-w * 0.39, lowerH + 1.25, d * 0.5 + 0.54);
+    const ductGeo = new THREE.BoxGeometry(0.45, upperH * 0.85, 0.38);
+    const duct = new THREE.Mesh(ductGeo, galvMat);
+    duct.position.set(-w * 0.35, lowerH + upperH * 0.52, d * 0.5 + 0.2);
+
+    wh.add(
+      lowerMesh,
+      upperMesh,
+      roofMesh,
+      bayMesh,
+      shutMesh,
+      lintelMesh,
+      ac,
+      fan,
+      duct,
+    );
+    root.add(wh);
+    disposables.push(
+      lowerGeo,
+      upperGeo,
+      roofGeo,
+      bayGeo,
+      shutGeo,
+      lintelGeo,
+      winGeo,
+      railBarGeo,
+      sillGeo,
+      acGeo,
+      fanGeo,
+      ductGeo,
+    );
+  };
+
+  // Hero North two-story combat-yard warehouse + flanking West & East industrial structures
+  buildWarehouse(0, -(ext + 10.5), 30, 11.4, 14, 0);
+  buildWarehouse(-(ext + 11.5), -10, 24, 9.6, 13, Math.PI / 2);
+  buildWarehouse(ext + 11.5, 10, 22, 9.2, 13, -Math.PI / 2);
+
+  // Overhead steel truss catwalk & industrial pipe bridge spanning background above arena walls
+  const addPipeCatwalkBridge = (
+    x1: number,
+    z1: number,
+    x2: number,
+    z2: number,
+    y: number,
+  ) => {
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const spanLen = Math.hypot(dx, dz);
+    const yaw = Math.atan2(dx, dz);
+    const bridge = new THREE.Group();
+    bridge.position.set((x1 + x2) * 0.5, y, (z1 + z2) * 0.5);
+    bridge.rotation.y = yaw;
+
+    const deckGeo = new THREE.BoxGeometry(1.75, 0.22, spanLen);
+    const deck = new THREE.Mesh(deckGeo, darkSteelMat);
+    deck.castShadow = true;
+
+    const railGeo = new THREE.BoxGeometry(0.08, 0.08, spanLen);
+    const railL = new THREE.Mesh(railGeo, galvMat);
+    railL.position.set(-0.84, 1.05, 0);
+    const railR = new THREE.Mesh(railGeo, galvMat);
+    railR.position.set(0.84, 1.05, 0);
+
+    const pipeGeo = new THREE.CylinderGeometry(0.24, 0.24, spanLen, 10);
+    pipeGeo.rotateX(Math.PI / 2);
+    const pipeA = new THREE.Mesh(pipeGeo, galvMat);
+    pipeA.position.set(-0.42, -0.45, 0);
+    const pipeB = new THREE.Mesh(pipeGeo, darkSteelMat);
+    pipeB.position.set(0.42, -0.45, 0);
+
+    const postGeo = new THREE.BoxGeometry(0.08, 1.15, 0.08);
+    const stepCount = Math.max(4, Math.floor(spanLen / 3.5));
+    for (let i = 0; i <= stepCount; i++) {
+      const pz = -spanLen * 0.5 + (i / stepCount) * spanLen;
+      const pL = new THREE.Mesh(postGeo, darkSteelMat);
+      pL.position.set(-0.84, 0.54, pz);
+      const pR = new THREE.Mesh(postGeo, darkSteelMat);
+      pR.position.set(0.84, 0.54, pz);
+      bridge.add(pL, pR);
+    }
+
+    bridge.add(deck, railL, railR, pipeA, pipeB);
+    root.add(bridge);
+    disposables.push(deckGeo, railGeo, pipeGeo, postGeo);
+  };
+
+  addPipeCatwalkBridge(-40, -(ext + 3.8), 40, -(ext + 3.8), 9.6);
+  addPipeCatwalkBridge(-(ext + 4.4), -36, -(ext + 4.4), 32, 9.2);
+
+  // Perimeter stacked CARGO shipping containers outside playable bounds
+  const cargoMats = [
+    new THREE.MeshStandardMaterial({
+      map: surfaces.cargoRedDiff,
+      normalMap: surfaces.cargoNor,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: surfaces.cargoRough,
+      color: 0xffffff,
+      roughness: 0.82,
+      metalness: 0.36,
+    }),
+    new THREE.MeshStandardMaterial({
+      map: surfaces.cargoSlateDiff,
+      normalMap: surfaces.cargoNor,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: surfaces.cargoRough,
+      color: 0xffffff,
+      roughness: 0.82,
+      metalness: 0.36,
+    }),
+    new THREE.MeshStandardMaterial({
+      map: surfaces.cargoOliveDiff,
+      normalMap: surfaces.cargoNor,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: surfaces.cargoRough,
+      color: 0xffffff,
+      roughness: 0.82,
+      metalness: 0.36,
+    }),
+  ];
+  const cargoGeo = new RoundedBoxGeometry(6.0, 2.6, 2.45, 1, 0.05);
+  disposables.push(...cargoMats, cargoGeo);
+
+  const containerPlacements: Array<[number, number, number, number, number]> = [
+    [22, 1.3, -(ext + 4.8), 0, 0],
+    [22, 3.9, -(ext + 4.8), 0.04, 1],
+    [-22, 1.3, -(ext + 5.2), 0.02, 2],
+    [ext + 4.6, 1.3, -18, Math.PI / 2, 1],
+    [ext + 4.6, 3.9, -18, Math.PI / 2 - 0.03, 0],
+    [-(ext + 5.0), 1.3, 18, Math.PI / 2, 2],
+    [-16, 1.3, ext + 5.2, 0.02, 0],
+    [16, 1.3, ext + 5.2, -0.02, 1],
+  ];
+  for (const [x, y, z, ry, mIdx] of containerPlacements) {
+    const cMesh = new THREE.Mesh(cargoGeo, cargoMats[mIdx % cargoMats.length]);
+    cMesh.position.set(x, y, z);
+    cMesh.rotation.y = ry;
+    cMesh.castShadow = true;
+    cMesh.receiveShadow = true;
+    root.add(cMesh);
+  }
+
+  // Distant refinery towers, smokestacks, and crane trusses fading into golden-hour horizon fog
+  const stackGeo = new THREE.CylinderGeometry(0.85, 1.35, 30, 10);
+  const frameTowerGeo = new THREE.BoxGeometry(5.5, 28, 5.5);
+  const stackCount = 14;
+  const stacks = new THREE.InstancedMesh(stackGeo, darkSteelMat, stackCount);
+  const towers = new THREE.InstancedMesh(frameTowerGeo, galvMat, stackCount);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < stackCount; i++) {
+    const ang = (i / stackCount) * Math.PI * 2 + 0.25;
+    const dist = ext + 24 + (i % 3) * 10;
+    const px = Math.cos(ang) * dist;
+    const pz = Math.sin(ang) * dist;
+    const sy = 0.75 + (i % 4) * 0.26;
+    dummy.position.set(px, 14 * sy - 2, pz);
+    dummy.rotation.set(0, ang, 0);
+    dummy.scale.set(1, sy, 1);
+    dummy.updateMatrix();
+    stacks.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(px + Math.sin(ang) * 5.2, 12 * sy - 2, pz - Math.cos(ang) * 5.2);
+    dummy.scale.set(0.9, sy * 0.92, 0.9);
+    dummy.updateMatrix();
+    towers.setMatrixAt(i, dummy.matrix);
+  }
+  stacks.computeBoundingSphere();
+  towers.computeBoundingSphere();
+  root.add(stacks, towers);
+  disposables.push(stackGeo, frameTowerGeo);
 }

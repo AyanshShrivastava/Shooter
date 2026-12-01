@@ -294,14 +294,14 @@ export function buildThirdPersonWeaponMesh(
 } {
   const root = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    roughness: 0.32,
-    metalness: 0.82,
+    color: 0x101318,
+    roughness: 0.56,
+    metalness: 0.3,
   });
   const barrelMat = new THREE.MeshStandardMaterial({
-    color: 0x64748b,
-    roughness: 0.22,
-    metalness: 0.9,
+    color: 0x1e242c,
+    roughness: 0.44,
+    metalness: 0.48,
   });
   const gripMat = new THREE.MeshStandardMaterial({
     color: 0x111318,
@@ -319,8 +319,8 @@ export function buildThirdPersonWeaponMesh(
   const glowMat = new THREE.MeshStandardMaterial({
     color: accentColor,
     emissive: accentColor,
-    emissiveIntensity: 1.15,
-    roughness: 0.2,
+    emissiveIntensity: 0.65,
+    roughness: 0.25,
     metalness: 0.5,
   });
 
@@ -362,7 +362,7 @@ export function buildThirdPersonWeaponMesh(
     barrelR.position.set(0.02, 0.035, -0.38);
     const pump = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.18), gripMat);
     pump.position.set(0, -0.015, -0.22);
-    const vent = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.02, 0.16), glowMat);
+    const vent = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.02, 0.16), barrelMat);
     vent.position.set(0, 0.04, -0.1);
     root.add(body, barrelL, barrelR, pump, vent);
     return {
@@ -382,7 +382,7 @@ export function buildThirdPersonWeaponMesh(
     const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.32, 10), barrelMat);
     tube.rotation.x = Math.PI / 2;
     tube.position.set(0, 0.03, -0.34);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.009, 6, 12), glowMat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.009, 6, 12), barrelMat);
     ring.position.set(0, 0.03, -0.49);
     root.add(frame, drum, tube, ring);
     return {
@@ -406,7 +406,7 @@ export function buildThirdPersonWeaponMesh(
   mag.rotation.x = 0.2;
   const optic = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.04, 0.12), gripMat);
   optic.position.set(0, 0.088, -0.08);
-  const strip = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.018, 0.22), glowMat);
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.018, 0.22), barrelMat);
   strip.position.set(0, 0.032, -0.12);
   root.add(receiver, barrel, shroud, mag, optic, strip);
 
@@ -538,6 +538,9 @@ class AssetRegistry {
       cloned.rotation.y = 0;
 
       const isSpecOps = characterId === 'apex-mech';
+      const detailTex = getWeaponDetailTextures();
+      const oliveBase = new THREE.Color(isSpecOps ? 0x363d46 : 0x3e4637);
+      const teamTint = new THREE.Color(tintHex);
       cloned.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (mesh.isMesh) {
@@ -549,9 +552,13 @@ class AssetRegistry {
             if (mesh.name.toLowerCase().includes('visor')) {
               clonedMat.color.setHex(tintHex);
               clonedMat.emissive.setHex(tintHex);
-              clonedMat.emissiveIntensity = 1.25;
-            } else if (isSpecOps) {
-              clonedMat.color.setHex(0x64748b);
+              clonedMat.emissiveIntensity = 0.25;
+            } else {
+              clonedMat.bumpMap = detailTex.fabricBump;
+              clonedMat.bumpScale = 0.01;
+              clonedMat.roughness = Math.max(clonedMat.roughness ?? 0.5, 0.86);
+              clonedMat.metalness = Math.min(clonedMat.metalness ?? 0.2, 0.1);
+              clonedMat.color.copy(oliveBase).lerp(teamTint, 0.14);
             }
             mesh.material = clonedMat;
           }
@@ -563,11 +570,11 @@ class AssetRegistry {
       const badgeMat = new THREE.MeshStandardMaterial({
         color: tintHex,
         emissive: tintHex,
-        emissiveIntensity: 1.05,
-        roughness: 0.25,
-        metalness: 0.55,
+        emissiveIntensity: 0.3,
+        roughness: 0.45,
+        metalness: 0.35,
       });
-      const chestBeacon = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.026, 0.03), badgeMat);
+      const chestBeacon = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.016, 0.018), badgeMat);
       chestBeacon.position.set(0, 1.36, -0.15);
       root.add(chestBeacon);
 
@@ -975,27 +982,27 @@ export function buildFirstPersonWeaponModel(weaponId: WeaponId): FirstPersonWeap
   const tex = getWeaponDetailTextures();
 
   const bodyMat = new THREE.MeshStandardMaterial({
-    color: 0x161b22,
+    color: 0x101318,
     bumpMap: tex.metalBump,
     bumpScale: 0.006,
     roughnessMap: tex.metalRough,
-    roughness: 0.48,
-    metalness: 0.44,
+    roughness: 0.58,
+    metalness: 0.26,
   });
   const gripMat = new THREE.MeshStandardMaterial({
-    color: 0x12141a,
+    color: 0x0e1015,
     bumpMap: tex.fabricBump,
     bumpScale: 0.009,
-    roughness: 0.84,
-    metalness: 0.08,
+    roughness: 0.88,
+    metalness: 0.06,
   });
   const barrelMat = new THREE.MeshStandardMaterial({
-    color: 0x2b323d,
+    color: 0x1c222b,
     bumpMap: tex.metalBump,
     bumpScale: 0.005,
     roughnessMap: tex.metalRough,
-    roughness: 0.36,
-    metalness: 0.68,
+    roughness: 0.46,
+    metalness: 0.44,
   });
   const brassMat = new THREE.MeshStandardMaterial({
     color: 0xc29b45,
@@ -1015,9 +1022,15 @@ export function buildFirstPersonWeaponModel(weaponId: WeaponId): FirstPersonWeap
   const glowMat = new THREE.MeshStandardMaterial({
     color: accentColor,
     emissive: accentColor,
-    emissiveIntensity: 0.95,
+    emissiveIntensity: 0.65,
     roughness: 0.25,
     metalness: 0.35,
+  });
+  const redDotMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xef4444,
+    emissiveIntensity: 1.4,
+    roughness: 0.12,
   });
 
   // Ergonomic textured pistol grip + trigger guard
@@ -1116,9 +1129,9 @@ export function buildFirstPersonWeaponModel(weaponId: WeaponId): FirstPersonWeap
       }),
     );
     reflexLens.position.set(0, 0.11, -0.085);
-    const sightDot = new THREE.Mesh(new THREE.SphereGeometry(0.0038, 8, 8), glowMat);
+    const sightDot = new THREE.Mesh(new THREE.SphereGeometry(0.0028, 8, 8), redDotMat);
     sightDot.position.set(0, 0.11, -0.085);
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.011, 0.24), glowMat);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.011, 0.24), barrelMat);
     strip.position.set(0, 0.024, -0.16);
     root.add(
       receiver,
@@ -1183,9 +1196,9 @@ export function buildFirstPersonWeaponModel(weaponId: WeaponId): FirstPersonWeap
     const pump = new THREE.Mesh(new RoundedBoxGeometry(0.098, 0.068, 0.2, 2, 0.01), gripMat);
     pump.position.set(0, -0.03, -0.37);
     pumpPart = pump;
-    const vent = new THREE.Mesh(new THREE.BoxGeometry(0.114, 0.018, 0.18), glowMat);
+    const vent = new THREE.Mesh(new THREE.BoxGeometry(0.114, 0.018, 0.18), barrelMat);
     vent.position.set(0, 0.03, -0.14);
-    const ironSight = new THREE.Mesh(new RoundedBoxGeometry(0.03, 0.024, 0.03, 1, 0.004), glowMat);
+    const ironSight = new THREE.Mesh(new RoundedBoxGeometry(0.03, 0.024, 0.03, 1, 0.004), brassMat);
     ironSight.position.set(0, 0.065, -0.58);
     root.add(body, twinBarrelL, twinBarrelR, pump, vent, ironSight);
     leftGripPos = new THREE.Vector3(-0.008, -0.045, -0.37);
@@ -1200,7 +1213,7 @@ export function buildFirstPersonWeaponModel(weaponId: WeaponId): FirstPersonWeap
     drumPivot.add(drum);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
-      const flute = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.185, 8), glowMat);
+      const flute = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.185, 8), brassMat);
       flute.rotation.x = Math.PI / 2;
       flute.position.set(Math.cos(a) * 0.058, Math.sin(a) * 0.058, 0);
       drumPivot.add(flute);
@@ -1209,7 +1222,7 @@ export function buildFirstPersonWeaponModel(weaponId: WeaponId): FirstPersonWeap
     const muzzleTube = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.34, 16), barrelMat);
     muzzleTube.rotation.x = Math.PI / 2;
     muzzleTube.position.set(0, 0.02, -0.37);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.054, 0.011, 8, 16), glowMat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.054, 0.011, 8, 16), barrelMat);
     ring.position.set(0, 0.02, -0.52);
     const sightPost = new THREE.Mesh(new RoundedBoxGeometry(0.036, 0.04, 0.08, 1, 0.005), barrelMat);
     sightPost.position.set(0, 0.08, -0.08);

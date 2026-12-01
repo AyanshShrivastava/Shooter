@@ -8,6 +8,7 @@ import { assetRegistry } from './assets';
 import {
   addCitySkylineBackdrop,
   addDesertHighwayBackdrop,
+  addIndustrialFoundryBackdrop,
   addSuburbanTreesBackdrop,
   buildBuildingFacadeAndRoof,
   buildRoadNetworkAndSidewalks,
@@ -80,15 +81,15 @@ interface SkyBiomeConfig {
 
 const SKY_BIOME_PRESETS: Record<MapId, SkyBiomeConfig> = {
   'tilted-boulevard': {
-    elevationDeg: 32,
-    azimuthDeg: 148,
-    turbidity: 3.4,
-    rayleigh: 1.7,
-    mieCoefficient: 0.002,
-    mieDirectionalG: 0.72,
-    cloudCoverage: 0.4,
-    cloudDensity: 0.36,
-    cloudElevation: 0.6,
+    elevationDeg: 18,
+    azimuthDeg: 145,
+    turbidity: 6.4,
+    rayleigh: 2.1,
+    mieCoefficient: 0.0032,
+    mieDirectionalG: 0.78,
+    cloudCoverage: 0.64,
+    cloudDensity: 0.66,
+    cloudElevation: 0.42,
   },
   'pleasant-suburbs': {
     elevationDeg: 36,
@@ -113,15 +114,15 @@ const SKY_BIOME_PRESETS: Record<MapId, SkyBiomeConfig> = {
     cloudElevation: 0.68,
   },
   'obsidian-foundry': {
-    elevationDeg: 18,
-    azimuthDeg: 145,
-    turbidity: 6.5,
-    rayleigh: 2.3,
-    mieCoefficient: 0.0022,
-    mieDirectionalG: 0.72,
-    cloudCoverage: 0.42,
-    cloudDensity: 0.48,
-    cloudElevation: 0.52,
+    elevationDeg: 15,
+    azimuthDeg: 148,
+    turbidity: 7.4,
+    rayleigh: 2.35,
+    mieCoefficient: 0.0035,
+    mieDirectionalG: 0.8,
+    cloudCoverage: 0.68,
+    cloudDensity: 0.7,
+    cloudElevation: 0.38,
   },
   'helios-outpost': {
     elevationDeg: 30,
@@ -602,7 +603,7 @@ export function setupSceneEnvironment(
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = pmrem.fromScene(envScene, 0.04).texture;
   scene.environment = envTex;
-  scene.environmentIntensity = 0.48;
+  scene.environmentIntensity = 0.56;
 
   pmrem.dispose();
   sky.geometry.dispose();
@@ -676,6 +677,13 @@ function addArchitecturalDetail(
   darkMat: THREE.Material,
   accentColor: string,
 ): void {
+  const isRealisticYard =
+    mapId === 'obsidian-foundry' ||
+    mapId === 'tilted-boulevard' ||
+    mapId === 'pleasant-suburbs' ||
+    mapId === 'dusty-highway' ||
+    mapId === 'safehouse-manor';
+
   if (b.y <= 0.05) {
     batches.aoPlanes.push({ px: b.x, py: 0.014, pz: b.z, sx: b.w + 2.8, sy: 1, sz: b.d + 2.8 });
   }
@@ -692,7 +700,9 @@ function addArchitecturalDetail(
   }
 
   if (b.kind === 'core') {
-    batches.trimBoxes.push({ px: b.x, py: b.y + b.h - 0.16, pz: b.z, sx: b.w + 0.22, sy: 0.18, sz: b.d + 0.22 });
+    if (!isRealisticYard) {
+      batches.trimBoxes.push({ px: b.x, py: b.y + b.h - 0.16, pz: b.z, sx: b.w + 0.22, sy: 0.18, sz: b.d + 0.22 });
+    }
 
     const corners: Array<[number, number]> = [
       [-b.w * 0.5, -b.d * 0.5],
@@ -704,7 +714,7 @@ function addArchitecturalDetail(
       batches.stanchions.push({ px: b.x + ox, py: b.y + b.h * 0.5, pz: b.z + oz, sx: 0.34, sy: b.h, sz: 0.34 });
     }
 
-    const beacon = new THREE.PointLight(accentColor, 2.2, 20, 1.6);
+    const beacon = new THREE.PointLight(accentColor, isRealisticYard ? 1.0 : 2.2, isRealisticYard ? 14 : 20, 1.6);
     beacon.position.set(b.x, b.y + b.h + 1.6, b.z);
     root.add(beacon);
 
@@ -727,7 +737,7 @@ function addArchitecturalDetail(
   } else if (b.kind === 'bridge') {
     if (b.roofStyle !== 'canopy') {
       batches.steelBoxes.push({ px: b.x, py: b.y + b.h - 0.08, pz: b.z, sx: b.w + 0.3, sy: 0.22, sz: b.d + 0.3 });
-      if (!b.facade) {
+      if (!b.facade && !isRealisticYard) {
         batches.trimBoxes.push({ px: b.x, py: b.y + b.h - 0.23, pz: b.z, sx: b.w + 0.34, sy: 0.08, sz: b.d + 0.34 });
       }
     }
@@ -866,17 +876,19 @@ function addArchitecturalDetail(
       root.add(roof, mast, dishPivot);
       disposables.push(roofGeo, mastGeo, dishBarGeo, dishTipGeo);
     }
-  } else if (b.kind === 'cover') {
-    const shellGeo = createBeveledBoxGeometry(b.w + 0.06, b.h - 0.22, b.d + 0.06, 0.08, 2.6);
-    const shell = new THREE.Mesh(shellGeo, containerMat);
-    shell.position.set(b.x, b.y + b.h * 0.5, b.z);
-    shell.castShadow = true;
-    shell.receiveShadow = true;
-    root.add(shell);
-    disposables.push(shellGeo);
+  } else if (b.kind === 'cover' && !b.facade) {
+    if (!isRealisticYard) {
+      const shellGeo = createBeveledBoxGeometry(b.w + 0.06, b.h - 0.22, b.d + 0.06, 0.08, 2.6);
+      const shell = new THREE.Mesh(shellGeo, containerMat);
+      shell.position.set(b.x, b.y + b.h * 0.5, b.z);
+      shell.castShadow = true;
+      shell.receiveShadow = true;
+      root.add(shell);
+      disposables.push(shellGeo);
 
-    batches.darkBoxes.push({ px: b.x, py: b.y + b.h - 0.06, pz: b.z, sx: b.w + 0.16, sy: 0.18, sz: b.d + 0.16 });
-    batches.trimBoxes.push({ px: b.x, py: b.y + 0.34, pz: b.z, sx: b.w + 0.1, sy: 0.08, sz: b.d + 0.1 });
+      batches.darkBoxes.push({ px: b.x, py: b.y + b.h - 0.06, pz: b.z, sx: b.w + 0.16, sy: 0.18, sz: b.d + 0.16 });
+      batches.trimBoxes.push({ px: b.x, py: b.y + 0.34, pz: b.z, sx: b.w + 0.1, sy: 0.08, sz: b.d + 0.1 });
+    }
   }
 }
 
@@ -1321,6 +1333,8 @@ function addBiomeLowPolyScenery(
     disposables.push(lanternStandGeo, lanternStandMat, lanternGlowGeo, lanternGlowMat);
   } else if (map.id === 'tilted-boulevard') {
     addCitySkylineBackdrop(map, root, renderer, disposables);
+  } else if (map.id === 'obsidian-foundry') {
+    addIndustrialFoundryBackdrop(map, root, renderer, disposables);
   } else if (map.id === 'pleasant-suburbs') {
     addSuburbanTreesBackdrop(map, root, renderer, disposables);
   } else if (map.id === 'dusty-highway') {
@@ -1378,58 +1392,68 @@ export function buildArenaMapScene(
 
   const sunPosition = sunDir.clone().multiplyScalar(84);
 
-  // Soft Multi-Puff Volumetric Sky Clouds (InstancedMesh)
-  const clusterCount = 14;
-  const puffsPerCluster = 4;
+  // Moody Overcast & Golden-Hour Backlit Storm Clouds (InstancedMesh with per-puff shading)
+  const clusterCount = 16;
+  const puffsPerCluster = 5;
   const cloudCount = clusterCount * puffsPerCluster;
   const cloudGeo = new THREE.SphereGeometry(1, 10, 8);
   const cloudMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    emissive: 0xf1f5f9,
-    emissiveIntensity: 0.34,
+    emissive: 0x3b3834,
+    emissiveIntensity: 0.14,
     roughness: 0.96,
     metalness: 0.0,
     transparent: true,
-    opacity: 0.62,
+    opacity: 0.72,
     depthWrite: false,
   });
   const cloudInst = new THREE.InstancedMesh(cloudGeo, cloudMat, cloudCount);
   const cloudDummy = new THREE.Object3D();
+  const cloudColor = new THREE.Color();
   const cloudRand = seededRand(503);
+  const isStormBiome = map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard';
   for (let c = 0; c < clusterCount; c++) {
     const clusterAngle = (c / clusterCount) * Math.PI * 2 + (cloudRand() - 0.5) * 0.22;
-    const clusterDist = 92 + (c % 4) * 28;
+    const clusterDist = 88 + (c % 4) * 28;
     const cx = Math.cos(clusterAngle) * clusterDist;
     const cz = Math.sin(clusterAngle) * clusterDist;
-    const cy = 58 + cloudRand() * 18;
+    const cy = 54 + cloudRand() * 18;
     const baseRot = cloudRand() * Math.PI;
     for (let p = 0; p < puffsPerCluster; p++) {
       const idx = c * puffsPerCluster + p;
-      const ox = (p - 1.5) * 4.4 + (cloudRand() - 0.5) * 2.2;
-      const oz = (cloudRand() - 0.5) * 3.8;
-      const oy = p === 1 || p === 2 ? 0.9 : -0.4;
+      const ox = (p - 2) * 4.6 + (cloudRand() - 0.5) * 2.4;
+      const oz = (cloudRand() - 0.5) * 4.2;
+      const isUpper = p === 1 || p === 2;
+      const oy = isUpper ? 1.15 : -0.6;
       cloudDummy.position.set(
         cx + ox * Math.cos(baseRot) - oz * Math.sin(baseRot),
         cy + oy,
         cz + ox * Math.sin(baseRot) + oz * Math.cos(baseRot),
       );
-      const sx = 5.5 + cloudRand() * 4.8;
-      const sy = 1.9 + cloudRand() * 1.4;
+      const sx = 6.2 + cloudRand() * 5.2;
+      const sy = 2.1 + cloudRand() * 1.5;
       cloudDummy.scale.set(sx, sy, sx * (0.72 + cloudRand() * 0.3));
       cloudDummy.rotation.set(0, baseRot, 0);
       cloudDummy.updateMatrix();
       cloudInst.setMatrixAt(idx, cloudDummy.matrix);
+      if (isStormBiome) {
+        cloudColor.setHex(isUpper ? 0xcab79a : p % 2 === 0 ? 0x3e454e : 0x76726b);
+      } else {
+        cloudColor.setHex(isUpper ? 0xf8fafc : 0xcbd5e1);
+      }
+      cloudInst.setColorAt(idx, cloudColor);
     }
   }
+  cloudInst.visible = !isStormBiome;
   cloudInst.computeBoundingSphere();
   root.add(cloudInst);
   disposables.push(cloudGeo, cloudMat);
 
   // Pillar 3: Balanced 3-Point Lighting with tightened Shadow Camera Bounds (2048x2048)
-  const hemi = new THREE.HemisphereLight(map.hemiSkyColor, map.hemiGroundColor, 0.46);
+  const hemi = new THREE.HemisphereLight(map.hemiSkyColor, map.hemiGroundColor, 0.4);
   root.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight(map.sunColor, Math.min(1.55, map.sunIntensity * 0.56));
+  const keyLight = new THREE.DirectionalLight(map.sunColor, Math.min(1.88, map.sunIntensity * 0.65));
   keyLight.position.copy(sunPosition);
   keyLight.castShadow = !isSoftwareGl;
   keyLight.shadow.mapSize.width = 2048;
@@ -1446,7 +1470,7 @@ export function buildArenaMapScene(
   keyLight.shadow.radius = 2.1;
   root.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(map.hemiSkyColor, 0.34);
+  const rimLight = new THREE.DirectionalLight(map.hemiSkyColor, 0.42);
   rimLight.position.set(-sunPosition.x * 0.8, 28, -sunPosition.z * 0.8);
   root.add(rimLight);
 
@@ -1459,7 +1483,12 @@ export function buildArenaMapScene(
   const floorSize = (map.halfExtent + 3.5) * 2;
   const floorGeo = new THREE.PlaneGeometry(floorSize, floorSize);
   floorGeo.rotateX(-Math.PI / 2);
-  const floorTileUnit = map.id === 'estate-garden' || map.id === 'pleasant-suburbs' ? 2.8 : 4.0;
+  const floorTileUnit =
+    map.id === 'estate-garden' || map.id === 'pleasant-suburbs'
+      ? 2.8
+      : map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard'
+        ? 12.0
+        : 4.0;
   scalePlaneUVs(floorGeo, floorSize, floorSize, floorTileUnit);
 
   let floorMat: THREE.MeshStandardMaterial;
@@ -1467,15 +1496,15 @@ export function buildArenaMapScene(
 
   const surfaces = getRealSurfaceTextures(renderer);
 
-  if (map.id === 'obsidian-foundry' && foundryPbr) {
+  if (map.id === 'obsidian-foundry') {
     floorMat = new THREE.MeshStandardMaterial({
-      map: foundryPbr.diff,
-      normalMap: foundryPbr.nor,
-      normalScale: new THREE.Vector2(1.05, 1.05),
-      roughnessMap: foundryPbr.rough,
-      color: 0x6b7485,
-      roughness: 0.86,
-      metalness: 0.16,
+      map: surfaces.wetConcreteDiff,
+      normalMap: surfaces.wetConcreteNor,
+      normalScale: new THREE.Vector2(1.2, 1.2),
+      roughnessMap: surfaces.wetConcreteRough,
+      color: 0x9aa2ab,
+      roughness: 0.96,
+      metalness: 0.14,
     });
   } else if ((map.id === 'neon-rooftop' || map.id === 'cyber-harbor') && metalPbr) {
     floorMat = new THREE.MeshStandardMaterial({
@@ -1521,13 +1550,13 @@ export function buildArenaMapScene(
     });
   } else if (map.id === 'tilted-boulevard') {
     floorMat = new THREE.MeshStandardMaterial({
-      map: surfaces.concreteDiff ?? surfaces.concretePlazaDiff,
-      normalMap: surfaces.concreteNor,
-      normalScale: new THREE.Vector2(0.55, 0.55),
-      roughnessMap: surfaces.concreteRough,
-      color: 0xdce2e8,
-      roughness: 0.88,
-      metalness: 0.06,
+      map: surfaces.wetConcreteDiff,
+      normalMap: surfaces.wetConcreteNor,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: surfaces.wetConcreteRough,
+      color: 0xb4bbc4,
+      roughness: 0.95,
+      metalness: 0.12,
     });
   } else if (map.id === 'safehouse-manor') {
     floorMat = new THREE.MeshStandardMaterial({
@@ -1727,9 +1756,27 @@ export function buildArenaMapScene(
     }
   }
 
+  const isRealisticYard =
+    map.id === 'obsidian-foundry' ||
+    map.id === 'tilted-boulevard' ||
+    map.id === 'pleasant-suburbs' ||
+    map.id === 'dusty-highway' ||
+    map.id === 'safehouse-manor';
+
+  const hazardBarrierMat = new THREE.MeshStandardMaterial({
+    map: surfaces.hazardBarrierDiff,
+    normalMap: surfaces.hazardBarrierNor,
+    normalScale: new THREE.Vector2(1.05, 1.05),
+    roughnessMap: surfaces.hazardBarrierRough,
+    color: 0xffffff,
+    roughness: 0.92,
+    metalness: 0.05,
+  });
+  disposables.push(hazardBarrierMat);
+
   for (const [cx, cz, cw, cd] of curbs) {
-    const cg = createBeveledBoxGeometry(cw, curbHeight, cd, 0.14, 3.6);
-    const cm = new THREE.Mesh(cg, darkMat);
+    const cg = createBeveledBoxGeometry(cw, curbHeight, cd, 0.14, isRealisticYard ? 4.5 : 3.6);
+    const cm = new THREE.Mesh(cg, isRealisticYard ? hazardBarrierMat : darkMat);
     cm.position.set(cx, curbHeight * 0.5, cz);
     cm.castShadow = true;
     cm.receiveShadow = true;
@@ -1738,14 +1785,49 @@ export function buildArenaMapScene(
     raycastColliders.push(cm);
     disposables.push(cg);
 
-    batches.trimBoxes.push({
-      px: cx,
-      py: curbHeight + 0.04,
-      pz: cz,
-      sx: cw > cd ? cw * 0.96 : 0.18,
-      sy: 0.12,
-      sz: cd > cw ? cd * 0.96 : 0.18,
+    if (!isRealisticYard) {
+      batches.trimBoxes.push({
+        px: cx,
+        py: curbHeight + 0.04,
+        pz: cz,
+        sx: cw > cd ? cw * 0.96 : 0.18,
+        sy: 0.12,
+        sz: cd > cw ? cd * 0.96 : 0.18,
+      });
+    }
+  }
+
+  // Scattered angular concrete rubble & gravel chunks across combat yards for close-range ground realism
+  if (map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard') {
+    const rubbleCount = 140;
+    const rubbleGeo = new THREE.DodecahedronGeometry(0.11, 0);
+    const rubbleMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.9,
+      metalness: 0.06,
     });
+    const rubbleInst = new THREE.InstancedMesh(rubbleGeo, rubbleMat, rubbleCount);
+    rubbleInst.receiveShadow = true;
+    const rRand = seededRand(817);
+    const rDummy = new THREE.Object3D();
+    const rCol = new THREE.Color();
+    const rPal = [0x3b4046, 0x525860, 0x625a50, 0x2b3036, 0x706c64];
+    for (let i = 0; i < rubbleCount; i++) {
+      const rx = (rRand() * 2 - 1) * (map.halfExtent - 2.5);
+      const rz = (rRand() * 2 - 1) * (map.halfExtent - 2.5);
+      const sXZ = 0.65 + rRand() * 1.4;
+      const sY = 0.35 + rRand() * 0.45;
+      rDummy.position.set(rx, 0.04 * sY, rz);
+      rDummy.rotation.set(rRand() * Math.PI, rRand() * Math.PI, rRand() * Math.PI);
+      rDummy.scale.set(sXZ, sY, sXZ * (0.7 + rRand() * 0.5));
+      rDummy.updateMatrix();
+      rubbleInst.setMatrixAt(i, rDummy.matrix);
+      rCol.setHex(rPal[i % rPal.length]);
+      rubbleInst.setColorAt(i, rCol);
+    }
+    rubbleInst.computeBoundingSphere();
+    root.add(rubbleInst);
+    disposables.push(rubbleGeo, rubbleMat);
   }
 
   // Faceted Low-Poly Perimeter Cliffs & Mountain Silhouettes
@@ -1857,6 +1939,39 @@ export function buildArenaMapScene(
         metalness: 0.08,
       });
       disposables.push(mat);
+    } else if (b.facade === 'industrial') {
+      const isOxideWall = b.color === '#783b34' || b.color === '#783a34';
+      mat = new THREE.MeshStandardMaterial({
+        map: isOxideWall && b.h < 5.2 ? surfaces.corrugatedRedDiff : surfaces.corrugatedSteelDiff,
+        normalMap: surfaces.corrugatedNor,
+        normalScale: new THREE.Vector2(1.15, 1.15),
+        roughnessMap: surfaces.corrugatedRough,
+        color: 0xc8cfd6,
+        roughness: 0.78,
+        metalness: 0.42,
+      });
+      disposables.push(mat);
+    } else if (b.kind === 'cover' && (map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard')) {
+      if (b.id.startsWith('tb-planter')) {
+        mat = hazardBarrierMat;
+      } else {
+        const cargoDiff =
+          b.color === '#7a3830'
+            ? surfaces.cargoRedDiff
+            : b.color === '#48523d'
+              ? surfaces.cargoOliveDiff
+              : surfaces.cargoSlateDiff;
+        mat = new THREE.MeshStandardMaterial({
+          map: cargoDiff,
+          normalMap: surfaces.cargoNor,
+          normalScale: new THREE.Vector2(1.15, 1.15),
+          roughnessMap: surfaces.cargoRough,
+          color: 0xffffff,
+          roughness: 0.82,
+          metalness: 0.35,
+        });
+        disposables.push(mat);
+      }
     } else if (b.color) {
       mat = new THREE.MeshStandardMaterial({
         normalMap: structurePbr?.nor ?? null,
@@ -1869,7 +1984,13 @@ export function buildArenaMapScene(
       disposables.push(mat);
     }
 
-    const geo = createBeveledBoxGeometry(b.w, b.h, b.d, 0.1, useColorMap ? 3.2 : 2.8);
+    const tileScale =
+      b.kind === 'cover' && (map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard')
+        ? Math.max(b.w, b.d)
+        : useColorMap
+          ? 3.2
+          : 2.8;
+    const geo = createBeveledBoxGeometry(b.w, b.h, b.d, 0.1, tileScale);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(b.x, b.y + b.h * 0.5, b.z);
     mesh.castShadow = true;
@@ -2031,7 +2152,7 @@ export function buildArenaMapScene(
   const padGlowMat = new THREE.MeshStandardMaterial({
     color: 0x06b6d4,
     emissive: 0x06b6d4,
-    emissiveIntensity: 1.9,
+    emissiveIntensity: isRealisticYard ? 0.85 : 1.9,
     roughness: 0.18,
     metalness: 0.5,
   });
@@ -2262,7 +2383,7 @@ export function buildArenaMapScene(
   disposables.push(moteGeo, moteMat);
 
   let tiltedAtmosphere: UrbanAtmosphereHandle | null = null;
-  if (map.id === 'tilted-boulevard') {
+  if (map.id === 'tilted-boulevard' || map.id === 'obsidian-foundry') {
     tiltedAtmosphere = buildTiltedBoulevardAtmosphere(map, root);
     disposables.push(tiltedAtmosphere);
   }

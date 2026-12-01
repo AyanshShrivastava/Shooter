@@ -112,3 +112,24 @@ test('cannon-es physics crates respond to weapon impulse', () => {
   }
   assert.ok(crate.body.position.x > initialX + 0.1, 'crate should move after impulse');
 });
+
+test('tap-to-slide triggers full slide and supports slide-jump boost', () => {
+  const map = ARENA_MAPS['obsidian-foundry'];
+  const state = createInitialMoveState(0, 0, 30, 0);
+
+  // Single-frame tap of slideJustPressed while standing starts a forward slide
+  stepCharacterMovement(state, makeInput({ slideJustPressed: true, crouchHeld: true }), map, 1 / 60);
+  assert.equal(state.sliding, true);
+  assert.ok(Math.hypot(state.vx, state.vz) > 12, 'slide should grant burst velocity');
+
+  // Releasing key next frame keeps sliding smoothly
+  stepCharacterMovement(state, makeInput({ crouchHeld: false }), map, 1 / 60);
+  assert.equal(state.sliding, true);
+
+  // Jumping during slide converts into airborne slide-jump boost
+  stepCharacterMovement(state, makeInput({ jumpJustPressed: true, jumpHeld: true }), map, 1 / 60);
+  assert.equal(state.justJumped, true);
+  assert.equal(state.sliding, false);
+  assert.ok(state.vy > 9);
+});
+

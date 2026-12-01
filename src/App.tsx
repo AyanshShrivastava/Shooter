@@ -15,6 +15,7 @@ import {
   MatchResultSummary,
   WeaponId,
 } from './shared/types';
+import { ARENA_MAPS } from './shared/maps';
 import { WEAPONS } from './shared/weapons';
 
 const INITIAL_HUD: HudTelemetrySnapshot = {
@@ -26,6 +27,7 @@ const INITIAL_HUD: HudTelemetrySnapshot = {
   reloadProgress: 0,
   weaponId: 'pulse-carbine',
   dashReadyRatio: 1,
+  slideReadyRatio: 1,
   speedMs: 0,
   sliding: false,
   crouching: false,
@@ -46,6 +48,24 @@ const INITIAL_HUD: HudTelemetrySnapshot = {
   autoFireEnabled: false,
 };
 
+function detectTouchDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hasFine = window.matchMedia?.('(pointer: fine)').matches ?? false;
+  const hasCoarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  if (hasCoarse && !hasFine) return true;
+  const hasTouch = (navigator.maxTouchPoints ?? 0) > 0;
+  return hasTouch && !hasFine && Math.min(window.innerWidth, window.innerHeight) < 900;
+}
+
+function getInitialMapFromUrl(): MapId {
+  if (typeof window === 'undefined') return 'tilted-boulevard';
+  const param = new URLSearchParams(window.location.search).get('map');
+  if (param && Object.prototype.hasOwnProperty.call(ARENA_MAPS, param)) {
+    return param as MapId;
+  }
+  return 'tilted-boulevard';
+}
+
 export default function App() {
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ArenaEngine | null>(null);
@@ -53,7 +73,7 @@ export default function App() {
   const [screenState, setScreenState] = useState<AppScreenState>('title');
   const [callsign, setCallsign] = useState('Operative-01');
   const [characterId, setCharacterId] = useState<CharacterId>('vanguard-soldier');
-  const [selectedMapId, setSelectedMapId] = useState<MapId>('tilted-boulevard');
+  const [selectedMapId, setSelectedMapId] = useState<MapId>(() => getInitialMapFromUrl());
   const [hud, setHud] = useState<HudTelemetrySnapshot>(INITIAL_HUD);
   const [muted, setMuted] = useState(false);
   const [perspective, setPerspective] = useState<CameraPerspective>('first-person');
@@ -61,22 +81,18 @@ export default function App() {
   const [chatOpen, setChatOpen] = useState(false);
   const [scoreboardOpen, setScoreboardOpen] = useState(false);
   const [matchSummary, setMatchSummary] = useState<MatchResultSummary | null>(null);
-  const [touchEnabled, setTouchEnabled] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    const hasFinePointer = window.matchMedia?.('(pointer: fine)').matches ?? false;
-    const isCoarseOnly =
-      (window.matchMedia?.('(pointer: coarse)').matches ?? false) && !hasFinePointer;
-    return isCoarseOnly || Math.min(window.innerWidth, window.innerHeight) < 768;
-  });
+  const [touchEnabled, setTouchEnabled] = useState<boolean>(() => detectTouchDevice());
   const [isPortraitMobile, setIsPortraitMobile] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    return window.innerHeight > window.innerWidth && Math.min(window.innerWidth, window.innerHeight) < 768;
+    return detectTouchDevice() && window.innerHeight > window.innerWidth;
   });
 
   const shotsFiredRef = useRef(0);
   const shotsHitRef = useRef(0);
   const damageDealtRef = useRef(0);
   const autostartTriggeredRef = useRef(false);
+  const autostartJoinedRef = useRef(false);
+  const touchOverrideRef = useRef<boolean | null>(null);
   const screenStateRef = useRef<AppScreenState>(screenState);
   screenStateRef.current = screenState;
 
@@ -174,16 +190,16 @@ export default function App() {
       },
     });
     engine.setAppState(screenStateRef.current);
+    const initialMap = getInitialMapFromUrl();
+    if (initialMap !== 'tilted-boulevard') {
+      engine.loadMap(initialMap, true);
+    }
     engineRef.current = engine;
 
     const onResize = () => {
-      const minDim = Math.min(window.innerWidth, window.innerHeight);
-      const hasFinePointer = window.matchMedia?.('(pointer: fine)').matches ?? false;
-      const isCoarseOnly =
-        (window.matchMedia?.('(pointer: coarse)').matches ?? false) && !hasFinePointer;
-      const shouldTouch = isCoarseOnly || minDim < 768;
+      const shouldTouch = touchOverrideRef.current ?? detectTouchDevice();
       setTouchEnabled(shouldTouch);
-      setIsPortraitMobile(window.innerHeight > window.innerWidth && shouldTouch);
+      setIsPortraitMobile(shouldTouch && window.innerHeight > window.innerWidth);
     };
     window.addEventListener('resize', onResize);
 
@@ -290,16 +306,24 @@ export default function App() {
 
   // ?autostart=1 support for instant deployment / verification
   useEffect(() => {
-    if (autostartTriggeredRef.current) return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1') {
+    if (params.get('autostart') !== '1') return;
+
+    if (!autostartTriggeredRef.current) {
       autostartTriggeredRef.current = true;
       if (socket.connected) {
+        autostartJoinedRef.current = true;
         socket.quickMatch(selectedMapId, callsign, characterId);
       } else {
         engineRef.current?.loadMap(selectedMapId, true);
         setScreenState('playing');
       }
+      return;
+    }
+
+    if (socket.connected && !autostartJoinedRef.current && !socket.activeRoom) {
+      autostartJoinedRef.current = true;
+      socket.quickMatch(selectedMapId, callsign, characterId);
     }
   }, [socket.connected, socket, selectedMapId, callsign, characterId]);
 
@@ -418,9 +442,18 @@ export default function App() {
             onToggleMute={handleToggleMute}
             onTogglePerspective={handleTogglePerspective}
             touchEnabled={touchEnabled}
-            onToggleTouch={() => setTouchEnabled((v) => !v)}
+            onToggleTouch={() =>
+              setTouchEnabled((v) => {
+                const next = !v;
+                touchOverrideRef.current = next;
+                return next;
+              })
+            }
+            onTogglePointerLock={() => engineRef.current?.togglePointerLock()}
             onPause={() => setScreenState('paused')}
             onSelectWeapon={(wId: WeaponId) => engineRef.current?.equipWeapon(wId)}
+            onCycleWeapon={() => engineRef.current?.cycleWeapon()}
+            fallbackMapId={selectedMapId}
           />
 
           {touchEnabled && (
@@ -428,13 +461,14 @@ export default function App() {
               activeWeapon={hud.weaponId}
               adsHeld={hud.adsHeld}
               autoFireEnabled={hud.autoFireEnabled}
+              sliding={hud.sliding}
               rotatedLandscape={isPortraitMobile}
               onMove={(x, y, sprint) => engineRef.current?.setTouchMove(x, y, sprint)}
               onLook={(dx, dy) => engineRef.current?.addTouchLook(dx, dy)}
               onFireChange={(f) => engineRef.current?.setTouchFiring(f)}
               onToggleAds={() => engineRef.current?.toggleAds()}
               onToggleAutoFire={() => engineRef.current?.toggleAutoFire()}
-              onJump={() => engineRef.current?.triggerJump()}
+              onJumpChange={(held) => engineRef.current?.setTouchJump(held)}
               onDash={() => engineRef.current?.triggerDash()}
               onSlideChange={(s) => engineRef.current?.setTouchCrouch(s)}
               onReload={() => engineRef.current?.startReload()}

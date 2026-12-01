@@ -4,9 +4,11 @@ import {
   Crosshair,
   Gamepad2,
   List,
+  Lock,
   MessageSquare,
   Pause,
   Send,
+  Unlock,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -14,6 +16,7 @@ import { ARENA_MAPS } from '../shared/maps';
 import {
   ChatMessage,
   KillFeedItem,
+  MapId,
   NetPlayerState,
   ServerRoomInfo,
   WeaponId,
@@ -39,8 +42,11 @@ interface GameHudProps {
   onTogglePerspective: () => void;
   touchEnabled: boolean;
   onToggleTouch: () => void;
+  onTogglePointerLock: () => void;
   onPause: () => void;
   onSelectWeapon: (id: WeaponId) => void;
+  onCycleWeapon: () => void;
+  fallbackMapId?: MapId;
 }
 
 function formatClock(sec: number): string {
@@ -68,8 +74,11 @@ export const GameHud: React.FC<GameHudProps> = ({
   onTogglePerspective,
   touchEnabled,
   onToggleTouch,
+  onTogglePointerLock,
   onPause,
   onSelectWeapon,
+  onCycleWeapon,
+  fallbackMapId = 'tilted-boulevard',
 }) => {
   const [ghostHp, setGhostHp] = useState(hud.hp);
   const [chatText, setChatText] = useState('');
@@ -111,7 +120,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   }, [chatOpen]);
 
   const localNet = players.find((p) => p.id === localPlayerId);
-  const mapSpec = room ? ARENA_MAPS[room.mapId] : ARENA_MAPS['obsidian-foundry'];
+  const mapSpec = room ? ARENA_MAPS[room.mapId] : ARENA_MAPS[fallbackMapId];
   const activeWeapon = WEAPONS[hud.weaponId];
   const scoreLimit = room?.scoreLimit ?? 15;
   const localKills = localNet?.kills ?? 0;
@@ -314,10 +323,10 @@ export const GameHud: React.FC<GameHudProps> = ({
       )}
 
       {/* Top-Left Cluster: Tactical Radar Minimap + Match Status Strip */}
-      <div className="absolute top-2.5 left-2.5 @2xl:top-3 @2xl:left-3 flex items-start gap-2.5">
+      <div className="absolute top-2.5 left-2.5 @2xl:top-3 @2xl:left-3 flex items-start gap-2">
         <div
           className={`${
-            touchEnabled ? 'hidden @3xl:block w-16 h-16 @5xl:w-24 @5xl:h-24' : 'hidden @2xl:block w-28 h-28'
+            touchEnabled ? 'hidden @3xl:block w-16 h-16 @5xl:w-22 @5xl:h-22' : 'hidden @lg:block w-20 h-20 @2xl:w-26 @2xl:h-26'
           } bg-zinc-950/88 border border-zinc-700/80 rounded-lg p-1.5 shadow-md`}
         >
           <svg
@@ -440,8 +449,8 @@ export const GameHud: React.FC<GameHudProps> = ({
               </>
             ) : (
               <>
-                <div className="h-7 w-px bg-zinc-800 hidden @2xl:block" />
-                <div className="hidden @2xl:block">
+                <div className="h-7 w-px bg-zinc-800 hidden @lg:block" />
+                <div className="hidden @lg:block">
                   <div className="text-[10px] uppercase tracking-wider text-zinc-400">Arena</div>
                   <div className="text-xs font-semibold text-zinc-200 max-w-36 truncate">
                     {room?.name ?? mapSpec.name}
@@ -481,10 +490,34 @@ export const GameHud: React.FC<GameHudProps> = ({
             className="h-9 px-2.5 rounded-lg bg-zinc-950/88 border border-zinc-700/80 hover:border-zinc-500 text-zinc-200 flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
           >
             <Camera className="w-4 h-4 text-cyan-400" />
-            <span className="hidden @2xl:inline">
+            <span className="hidden @lg:inline">
               {hud.perspective === 'first-person' ? '1P' : '3P'}
             </span>
           </button>
+          {!touchEnabled && (
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onTogglePointerLock();
+              }}
+              aria-label={hud.pointerLocked ? 'Unlock mouse cursor [L]' : 'Lock mouse cursor [L]'}
+              title={
+                hud.pointerLocked
+                  ? 'Mouse Locked (Press L or Esc to unlock)'
+                  : 'Free Aim Active · Click or press L to lock cursor'
+              }
+              className={`h-9 px-2.5 rounded-lg border flex items-center gap-1.5 text-xs font-semibold cursor-pointer ${
+                hud.pointerLocked
+                  ? 'bg-amber-500 border-amber-300 text-zinc-950'
+                  : 'bg-zinc-950/88 border-zinc-700/80 hover:border-zinc-500 text-zinc-200'
+              }`}
+            >
+              {hud.pointerLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5 text-zinc-400" />}
+              <span className="hidden @2xl:inline">{hud.pointerLocked ? 'Locked' : 'Free Aim'}</span>
+            </button>
+          )}
           <button
             type="button"
             tabIndex={-1}
@@ -530,9 +563,18 @@ export const GameHud: React.FC<GameHudProps> = ({
           </button>
         </div>
 
-        {/* Compact Touch Weapon & Ammo Readout */}
+        {/* Compact Tappable Touch Weapon & Ammo Readout */}
         {touchEnabled && (
-          <div className="bg-zinc-950/88 border border-zinc-700/80 rounded-lg px-2.5 py-1 flex items-center gap-2">
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onCycleWeapon();
+            }}
+            aria-label="Cycle equipped weapon"
+            className="bg-zinc-950/90 border border-zinc-700/80 rounded-lg px-2.5 py-1 flex items-center gap-2 pointer-events-auto touch-none active:scale-95"
+          >
             <span
               className="w-2 h-2 rounded-full shrink-0"
               style={{ backgroundColor: activeWeapon.color }}
@@ -555,7 +597,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 ? `RLD ${Math.round(hud.reloadProgress * 100)}%`
                 : `${hud.ammo}/${hud.magSize}`}
             </span>
-          </div>
+          </button>
         )}
 
         {/* Live Kill Feed */}
@@ -600,20 +642,22 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* In-Match Real-Time Chat (Desktop lower-left; touch uses chat drawer) */}
       {!touchEnabled && (
         <div
-          className={`hidden @3xl:flex flex-col w-72 absolute left-3 bottom-28 transition-opacity ${
-            chatOpen ? 'opacity-100 pointer-events-auto' : 'opacity-82'
+          className={`hidden @3xl:flex flex-col w-68 absolute left-3 bottom-30 transition-opacity ${
+            chatOpen ? 'opacity-100 pointer-events-auto' : 'opacity-85'
           }`}
         >
-          <div className="bg-zinc-950/82 border border-zinc-800/90 rounded-lg p-2 max-h-32 overflow-y-auto tactical-scroll space-y-1">
-            {roomChat.slice(-6).map((m) => (
-              <div key={m.id} className="text-[11px] leading-snug break-words">
-                <span className={m.isSystem ? 'text-amber-400 font-semibold' : 'text-cyan-400 font-semibold'}>
-                  {m.senderName}:{' '}
-                </span>
-                <span className="text-zinc-200">{m.text}</span>
-              </div>
-            ))}
-          </div>
+          {(chatOpen || roomChat.length > 0) && (
+            <div className="bg-zinc-950/82 border border-zinc-800/90 rounded-lg p-2 max-h-24 overflow-y-auto tactical-scroll space-y-1">
+              {roomChat.slice(-4).map((m) => (
+                <div key={m.id} className="text-[11px] leading-snug break-words">
+                  <span className={m.isSystem ? 'text-amber-400 font-semibold' : 'text-cyan-400 font-semibold'}>
+                    {m.senderName}:{' '}
+                  </span>
+                  <span className="text-zinc-200">{m.text}</span>
+                </div>
+              ))}
+            </div>
+          )}
           {chatOpen ? (
             <form onSubmit={handleChatSubmit} className="mt-1.5 flex gap-1.5 pointer-events-auto">
               <input
@@ -691,9 +735,9 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       )}
 
-      {/* Desktop Bottom-Left Cluster: Vitality + Movement Telemetry */}
+      {/* Desktop Bottom-Left Cluster: Vitality + Q Slide / E Dash Telemetry */}
       {!touchEnabled && (
-        <div className="absolute bottom-3 left-3 bg-zinc-950/90 border border-zinc-700/80 rounded-lg px-3.5 py-2.5 w-72 shadow-md">
+        <div className="absolute bottom-3 left-3 bg-zinc-950/90 border border-zinc-700/80 rounded-lg px-3.5 py-2.5 w-68 shadow-md">
           <div className="flex items-baseline justify-between">
             <div className="flex items-baseline gap-1.5">
               <span
@@ -706,7 +750,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               <span className="text-[11px] uppercase tracking-wider text-zinc-400">HP</span>
             </div>
             <div className="flex items-center gap-1.5 text-[11px] font-mono-tabular text-zinc-300">
-              <span>{hud.speedMs.toFixed(1)} m/s</span>
+              <span>{hud.speedMs.toFixed(0)} m/s</span>
               <span aria-hidden="true">·</span>
               <span
                 className={
@@ -723,7 +767,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
 
           {/* Segmented-feel Vitality Bar with Delayed Trailing Damage Ghost */}
-          <div className="relative h-2.5 bg-zinc-800 rounded-sm overflow-hidden mt-2">
+          <div className="relative h-2 bg-zinc-800 rounded-sm overflow-hidden mt-1.5">
             <div
               className="absolute inset-y-0 left-0 bg-red-400/60 transition-all duration-300"
               style={{ width: `${Math.max(0, Math.min(100, ghostHp))}%` }}
@@ -736,14 +780,33 @@ export const GameHud: React.FC<GameHudProps> = ({
             />
           </div>
 
-          {/* Dash Cooldown Gauge */}
-          <div className="flex items-center gap-2 mt-1.5">
-            <span className="text-[9px] font-mono-tabular text-zinc-400 shrink-0">[Q] DASH</span>
-            <div className="flex-1 h-1.5 bg-zinc-800 rounded-sm overflow-hidden">
-              <div
-                className="h-full bg-cyan-400 transition-all duration-100"
-                style={{ width: `${Math.round(Math.max(0, Math.min(1, hud.dashReadyRatio)) * 100)}%` }}
-              />
+          {/* Dual Mobility Gauges: [Q] Slide + [E] Dash + [Space] Jump */}
+          <div className="grid grid-cols-2 gap-2.5 mt-2">
+            <div>
+              <div className="flex items-center justify-between text-[9px] font-mono-tabular text-zinc-400 mb-0.5">
+                <span className={hud.sliding ? 'text-amber-300 font-bold' : ''}>[Q] SLIDE</span>
+                <span>{hud.sliding ? 'ACT' : hud.slideReadyRatio >= 0.99 ? 'RDY' : 'CD'}</span>
+              </div>
+              <div className="h-1.5 bg-zinc-800 rounded-sm overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-75 ${
+                    hud.sliding ? 'bg-amber-300' : 'bg-amber-500'
+                  }`}
+                  style={{ width: `${Math.round(Math.max(0, Math.min(1, hud.slideReadyRatio)) * 100)}%` }}
+                />
+              </div>
+            </div>
+            <div>
+              <div className="flex items-center justify-between text-[9px] font-mono-tabular text-zinc-400 mb-0.5">
+                <span>[E] DASH</span>
+                <span>{hud.dashReadyRatio >= 0.99 ? 'RDY' : 'CD'}</span>
+              </div>
+              <div className="h-1.5 bg-zinc-800 rounded-sm overflow-hidden">
+                <div
+                  className="h-full bg-cyan-400 transition-all duration-100"
+                  style={{ width: `${Math.round(Math.max(0, Math.min(1, hud.dashReadyRatio)) * 100)}%` }}
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -752,7 +815,7 @@ export const GameHud: React.FC<GameHudProps> = ({
       {/* Desktop Bottom-Right Cluster: Weapon Loadout Deck & Ammo */}
       {!touchEnabled && (
         <div className="absolute bottom-3 right-3 flex flex-col items-end gap-1.5">
-          <div className="bg-zinc-950/90 border border-zinc-700/80 rounded-lg px-3.5 py-2 flex items-center gap-3 shadow-md">
+          <div className="bg-zinc-950/90 border border-zinc-700/80 rounded-lg px-3 py-2 flex items-center gap-3 shadow-md">
             <div
               className="w-1 h-8 rounded-full"
               style={{ backgroundColor: activeWeapon.color }}
@@ -789,7 +852,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           </div>
 
-          <div className="hidden @2xl:flex items-center gap-1.5 pointer-events-auto">
+          <div className="hidden @lg:flex items-center gap-1.5 pointer-events-auto">
             {WEAPON_ORDER.map((wId) => {
               const spec = WEAPONS[wId];
               const active = wId === hud.weaponId;
@@ -802,7 +865,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                     e.currentTarget.blur();
                     onSelectWeapon(wId);
                   }}
-                  className={`px-2.5 py-1.5 rounded-md border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+                  className={`px-2 @2xl:px-2.5 py-1.5 rounded-md border text-[11px] @2xl:text-xs font-medium transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
                     active
                       ? 'bg-zinc-800 border-amber-500 text-amber-300'
                       : 'bg-zinc-950/88 border-zinc-800 text-zinc-400 hover:text-zinc-200'

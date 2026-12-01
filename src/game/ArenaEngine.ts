@@ -1,14 +1,10 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ARENA_MAPS, ArenaMapSpec } from '../shared/maps';
 import {
   AppScreenState,
   CameraPerspective,
   CharacterId,
+  MapId,
   NetPlayerState,
   WeaponId,
 } from '../shared/types';
@@ -32,6 +28,7 @@ import {
   ArenaPhysicsWorld,
   CharacterMoveInput,
   CharacterMoveState,
+  MOVE_CONFIG,
   applyCrateImpulse,
   applyRadialExplosionImpulse,
   createArenaPhysicsWorld,
@@ -57,6 +54,7 @@ export interface HudTelemetrySnapshot {
   reloadProgress: number;
   weaponId: WeaponId;
   dashReadyRatio: number;
+  slideReadyRatio: number;
   speedMs: number;
   sliding: boolean;
   crouching: boolean;
@@ -196,12 +194,11 @@ export class ArenaEngine {
   private callbacks: EngineCallbacks;
   private isSoftwareGl: boolean;
   private renderer: THREE.WebGLRenderer;
-  private composer: EffectComposer | null = null;
-  private ssaoPass: SSAOPass | null = null;
-  private bloomPass: UnrealBloomPass | null = null;
+  private contextLost = false;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private disposeEnv: () => void;
+  private envMapId: MapId | null = null;
 
   private currentMap: ArenaMapSpec = ARENA_MAPS['tilted-boulevard'];
   private builtMap: BuiltArenaScene | null = null;
@@ -220,6 +217,7 @@ export class ArenaEngine {
   private moveState: CharacterMoveState;
   private keys = new Set<string>();
   private jumpJustPressed = false;
+  private slideJustPressed = false;
   private dashJustPressed = false;
   private mouseFiring = false;
   private touchFiring = false;
@@ -229,11 +227,15 @@ export class ArenaEngine {
   private draggingLook = false;
   private lastDragX = 0;
   private lastDragY = 0;
+  private lastCursorX: number | null = null;
+  private lastCursorY: number | null = null;
+  private cursorActiveTimer = 0;
   private skipNextLockedMouseMove = false;
   private touchMoveX = 0;
   private touchMoveY = 0;
   private touchSprint = false;
   private touchCrouch = false;
+  private touchJumpHeld = false;
 
   // Weapons & combat
   private weaponId: WeaponId = 'pulse-carbine';
@@ -304,7 +306,7 @@ export class ArenaEngine {
   });
 
   // Loop & throttling
-  private clock = new THREE.Clock();
+  private timer = new THREE.Timer();
   private frameId = 0;
   private disposed = false;
   private flyoverAngle = 0;
@@ -324,21 +326,18 @@ export class ArenaEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.84;
+    this.renderer.toneMappingExposure = 1.02;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
+    const initW = Math.max(1, container.clientWidth || window.innerWidth);
+    const initH = Math.max(1, container.clientHeight || window.innerHeight);
+    this.renderer.setSize(initW, initH);
 
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(
-      76,
-      (container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight),
-      0.1,
-      450,
-    );
+    this.camera = new THREE.PerspectiveCamera(76, initW / initH, 0.1, 450);
     this.scene.add(this.camera);
     this.fpWeaponHolder.visible = false;
     this.camera.add(this.fpWeaponHolder);
@@ -372,21 +371,7 @@ export class ArenaEngine {
     this.fpWeaponHolder.add(this.muzzleFlashMesh);
 
     this.disposeEnv = setupSceneEnvironment(this.scene, this.renderer, this.currentMap);
-
-    if (!this.isSoftwareGl) {
-      const w = container.clientWidth || window.innerWidth;
-      const h = container.clientHeight || window.innerHeight;
-      this.composer = new EffectComposer(this.renderer);
-      this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.ssaoPass = new SSAOPass(this.scene, this.camera, w, h, 16);
-      this.ssaoPass.kernelRadius = 0.85;
-      this.ssaoPass.minDistance = 0.002;
-      this.ssaoPass.maxDistance = 0.14;
-      this.composer.addPass(this.ssaoPass);
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.14, 0.22, 1.24);
-      this.composer.addPass(this.bloomPass);
-      this.composer.addPass(new OutputPass());
-    }
+    this.envMapId = this.currentMap.id;
 
     this.contactShadowTex = createContactShadowTexture();
     this.contactShadowMat = new THREE.MeshBasicMaterial({
@@ -416,7 +401,10 @@ export class ArenaEngine {
         scale: 0,
         color: new THREE.Color(0xf59e0b),
       });
-      _mat4A.makeScale(0, 0, 0);
+      _vec3A.set(0, -500, 0);
+      _quatA.identity();
+      _scaleVec.set(0.001, 0.001, 0.001);
+      _mat4A.compose(_vec3A, _quatA, _scaleVec);
       this.particleMesh.setMatrixAt(i, _mat4A);
       this.particleMesh.setColorAt(i, this.particles[i].color);
     }
@@ -452,23 +440,20 @@ export class ArenaEngine {
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(this.container);
 
-    // Preload 1K PBR textures and GLB models, refreshing live scene once loaded
-    preloadPbrTextures(this.renderer).then(() => {
+    // Preload 1K PBR textures and GLB models together, performing one clean visual refresh
+    Promise.all([preloadPbrTextures(this.renderer), assetRegistry.preloadAll()]).then(() => {
       if (this.disposed) return;
-      this.loadMap(this.currentMap.id, false, true);
-    });
-    assetRegistry.preloadAll().then(() => {
-      if (this.disposed) return;
-      this.loadMap(this.currentMap.id, false, true);
+      this.loadMap(this.currentMap.id, false, true, true);
       this.rebuildLocalTpRig();
     });
 
-    this.clock.start();
+    this.timer.connect(document);
+    this.timer.reset();
     const [cx, cy, cz] = this.currentMap.flyoverCenter;
     const r = this.currentMap.flyoverRadius;
     this.camera.position.set(cx + r, this.currentMap.flyoverHeight, cz);
     this.camera.lookAt(cx, cy, cz);
-    this.renderer.render(this.scene, this.camera);
+    this.renderFrame();
     this.tick();
   }
 
@@ -520,7 +505,12 @@ export class ArenaEngine {
     }
   }
 
-  public loadMap(mapId: ArenaMapSpec['id'], resetSpawn = true, forceRebuild = false): void {
+  public loadMap(
+    mapId: ArenaMapSpec['id'],
+    resetSpawn = true,
+    forceRebuild = false,
+    preservePhysics = false,
+  ): void {
     const spec = ARENA_MAPS[mapId] ?? ARENA_MAPS['obsidian-foundry'];
     const sameMapAlreadyBuilt = !forceRebuild && this.builtMap !== null && this.currentMap.id === spec.id;
     this.currentMap = spec;
@@ -530,12 +520,20 @@ export class ArenaEngine {
         this.builtMap.dispose();
         this.builtMap = null;
       }
-      this.clearProjectiles();
+      if (!preservePhysics) {
+        this.clearProjectiles();
+      }
 
-      this.disposeEnv();
-      this.disposeEnv = setupSceneEnvironment(this.scene, this.renderer, spec);
+      if (this.envMapId !== spec.id) {
+        this.disposeEnv();
+        this.disposeEnv = setupSceneEnvironment(this.scene, this.renderer, spec);
+        this.envMapId = spec.id;
+      }
+
       this.builtMap = buildArenaMapScene(this.scene, spec, this.renderer, this.isSoftwareGl);
-      this.physicsWorld = createArenaPhysicsWorld(spec);
+      if (!preservePhysics || !this.physicsWorld) {
+        this.physicsWorld = createArenaPhysicsWorld(spec);
+      }
     } else {
       this.clearProjectiles();
     }
@@ -649,8 +647,10 @@ export class ArenaEngine {
       origin[2] + dir[2] * 45,
     ];
     this.spawnTracer(origin, end, spec.color);
+    this.spawnBurstParticles(origin[0], origin[1], origin[2], '#6b7280', 2);
     if (hitPoint) {
-      this.spawnBurstParticles(hitPoint[0], hitPoint[1], hitPoint[2], spec.color, 6);
+      this.spawnBurstParticles(hitPoint[0], hitPoint[1], hitPoint[2], '#ffb74d', 4);
+      this.spawnBurstParticles(hitPoint[0], hitPoint[1], hitPoint[2], '#4b525c', 3);
     }
     if (shooterId !== this.localPlayerId && spec.projectileSpeed > 0 && this.physicsWorld) {
       const proj = spawnPhysicsProjectile(
@@ -764,11 +764,21 @@ export class ArenaEngine {
     this.jumpJustPressed = true;
   }
 
+  public setTouchJump(held: boolean): void {
+    if (held && !this.touchJumpHeld) {
+      this.jumpJustPressed = true;
+    }
+    this.touchJumpHeld = held;
+  }
+
   public triggerDash(): void {
     this.dashJustPressed = true;
   }
 
   public setTouchCrouch(crouch: boolean): void {
+    if (crouch && !this.touchCrouch) {
+      this.slideJustPressed = true;
+    }
     this.touchCrouch = crouch;
   }
 
@@ -842,10 +852,31 @@ export class ArenaEngine {
   public requestPointerLock(): void {
     if (this.appState !== 'playing') return;
     try {
-      this.renderer.domElement.requestPointerLock?.();
+      const maybePromise = this.renderer.domElement.requestPointerLock?.() as
+        | Promise<void>
+        | undefined;
+      if (maybePromise && typeof maybePromise.catch === 'function') {
+        maybePromise.catch(() => {
+          // Iframe/headless sandbox may disallow pointer lock; free-cursor look remains active
+        });
+      }
     } catch {
       // Headless or touch fallback handled seamlessly
     }
+  }
+
+  public togglePointerLock(): boolean {
+    if (this.appState !== 'playing') return false;
+    if (document.pointerLockElement === this.renderer.domElement) {
+      try {
+        document.exitPointerLock?.();
+      } catch {
+        // Ignore
+      }
+      return false;
+    }
+    this.requestPointerLock();
+    return true;
   }
 
   private rebuildLocalTpRig(): void {
@@ -953,33 +984,34 @@ export class ArenaEngine {
     this.keys.clear();
     this.mouseFiring = false;
     this.touchFiring = false;
+    this.touchJumpHeld = false;
+    this.touchCrouch = false;
+    this.slideJustPressed = false;
     this.adsHeld = false;
     this.draggingLook = false;
+    this.lastCursorX = null;
+    this.lastCursorY = null;
+    this.cursorActiveTimer = 0;
     this.fireTriggerConsumed = false;
     this.touchMoveX = 0;
     this.touchMoveY = 0;
   }
 
+  private renderFrame(): void {
+    if (this.disposed || this.contextLost) return;
+    this.renderer.render(this.scene, this.camera);
+  }
+
   private handleResize(): void {
+    if (this.disposed || this.contextLost) return;
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
+    if (w < 1 || h < 1) return;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(w, h);
-    if (this.composer) {
-      this.composer.setSize(w, h);
-    }
-    if (this.ssaoPass) {
-      this.ssaoPass.setSize(w, h);
-    }
-    if (this.bloomPass) {
-      this.bloomPass.resolution.set(w, h);
-    }
-    if (this.composer) {
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
-    }
+    this.renderFrame();
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -996,8 +1028,16 @@ export class ArenaEngine {
     if (this.appState !== 'playing') return;
 
     if (!this.keys.has(e.code)) {
-      if (e.code === 'Space') this.jumpJustPressed = true;
-      if (e.code === 'KeyQ' || e.code === 'KeyE') this.dashJustPressed = true;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        this.jumpJustPressed = true;
+      }
+      if (e.code === 'KeyQ') {
+        e.preventDefault();
+        this.slideJustPressed = true;
+      }
+      if (e.code === 'KeyE') this.dashJustPressed = true;
+      if (e.code === 'KeyL') this.togglePointerLock();
       if (e.code === 'KeyR') this.startReload();
       if (e.code === 'Digit1') this.equipWeapon('pulse-carbine');
       if (e.code === 'Digit2') this.equipWeapon('rail-rifle');
@@ -1018,39 +1058,52 @@ export class ArenaEngine {
         this.skipNextLockedMouseMove = false;
         return;
       }
-      if (Math.abs(e.movementX) > 220 || Math.abs(e.movementY) > 220) {
+      if (Math.abs(e.movementX) > 450 || Math.abs(e.movementY) > 450) {
         return;
       }
-      const mx = Math.max(-80, Math.min(80, e.movementX));
-      const my = Math.max(-80, Math.min(80, e.movementY));
+      const mx = Math.max(-95, Math.min(95, e.movementX));
+      const my = Math.max(-95, Math.min(95, e.movementY));
       this.moveState.yaw -= mx * this.sensitivity;
       this.moveState.pitch = Math.max(
         -1.35,
         Math.min(1.35, this.moveState.pitch - my * this.sensitivity),
       );
-    } else if (this.draggingLook) {
-      const dx = Math.max(-80, Math.min(80, e.clientX - this.lastDragX));
-      const dy = Math.max(-80, Math.min(80, e.clientY - this.lastDragY));
-      this.lastDragX = e.clientX;
-      this.lastDragY = e.clientY;
-      this.moveState.yaw -= dx * this.sensitivity * 1.3;
-      this.moveState.pitch = Math.max(
-        -1.35,
-        Math.min(1.35, this.moveState.pitch - dy * this.sensitivity * 1.3),
-      );
+      return;
     }
+
+    if (this.touchMode) return;
+
+    const overCanvas = e.target === this.renderer.domElement;
+    if (this.draggingLook || overCanvas || this.mouseFiring || this.adsHeld) {
+      if (this.lastCursorX !== null && this.lastCursorY !== null) {
+        const dx = Math.max(-90, Math.min(90, e.clientX - this.lastCursorX));
+        const dy = Math.max(-90, Math.min(90, e.clientY - this.lastCursorY));
+        const mult = this.draggingLook ? 1.4 : 1.25;
+        this.moveState.yaw -= dx * this.sensitivity * mult;
+        this.moveState.pitch = Math.max(
+          -1.35,
+          Math.min(1.35, this.moveState.pitch - dy * this.sensitivity * mult * 0.9),
+        );
+      }
+      if (overCanvas) {
+        this.cursorActiveTimer = 0.28;
+      }
+    }
+    this.lastCursorX = e.clientX;
+    this.lastCursorY = e.clientY;
+    this.lastDragX = e.clientX;
+    this.lastDragY = e.clientY;
   };
 
   private onMouseDown = (e: MouseEvent) => {
     if (this.appState !== 'playing') return;
     if (e.target !== this.renderer.domElement) return;
     if (e.button === 0) {
-      if (document.pointerLockElement !== this.renderer.domElement) {
-        this.requestPointerLock();
-        this.draggingLook = true;
-        this.lastDragX = e.clientX;
-        this.lastDragY = e.clientY;
-      }
+      this.lastCursorX = e.clientX;
+      this.lastCursorY = e.clientY;
+      this.lastDragX = e.clientX;
+      this.lastDragY = e.clientY;
+      this.draggingLook = true;
       if (!this.mouseFiring) {
         this.fireBufferTimer = updateFireInputBuffer({
           currentBuffer: this.fireBufferTimer,
@@ -1074,6 +1127,12 @@ export class ArenaEngine {
     }
   };
 
+  private onMouseLeave = () => {
+    this.lastCursorX = null;
+    this.lastCursorY = null;
+    this.cursorActiveTimer = 0;
+  };
+
   private onContextMenu = (e: MouseEvent) => {
     if (this.appState === 'playing') e.preventDefault();
   };
@@ -1082,8 +1141,19 @@ export class ArenaEngine {
     const locked = document.pointerLockElement === this.renderer.domElement;
     if (locked) {
       this.skipNextLockedMouseMove = true;
+    } else {
+      this.lastCursorX = null;
+      this.lastCursorY = null;
     }
+    this.hudSyncAccum = 0.2;
     this.callbacks.onPointerLockChange?.(locked);
+  };
+
+  private onPointerLockError = () => {
+    this.lastCursorX = null;
+    this.lastCursorY = null;
+    this.hudSyncAccum = 0.2;
+    this.callbacks.onPointerLockChange?.(false);
   };
 
   private onWindowBlur = () => {
@@ -1092,6 +1162,18 @@ export class ArenaEngine {
 
   private onVisibilityChange = () => {
     if (document.hidden) this.clearHeldInputs();
+  };
+
+  private onContextLost = (e: Event) => {
+    e.preventDefault();
+    this.contextLost = true;
+  };
+
+  private onContextRestored = () => {
+    this.contextLost = false;
+    this.envMapId = null;
+    this.loadMap(this.currentMap.id, false, true, true);
+    this.handleResize();
   };
 
   private bindEvents(): void {
@@ -1103,7 +1185,11 @@ export class ArenaEngine {
     window.addEventListener('blur', this.onWindowBlur);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
+    document.addEventListener('pointerlockerror', this.onPointerLockError);
+    this.renderer.domElement.addEventListener('mouseleave', this.onMouseLeave);
     this.renderer.domElement.addEventListener('contextmenu', this.onContextMenu);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
   }
 
   private unbindEvents(): void {
@@ -1115,7 +1201,11 @@ export class ArenaEngine {
     window.removeEventListener('blur', this.onWindowBlur);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    document.removeEventListener('pointerlockerror', this.onPointerLockError);
+    this.renderer.domElement.removeEventListener('mouseleave', this.onMouseLeave);
     this.renderer.domElement.removeEventListener('contextmenu', this.onContextMenu);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
   }
 
   private spawnBurstParticles(
@@ -1134,8 +1224,9 @@ export class ArenaEngine {
       }
     }
     for (let i = 0; i < count; i++) {
-      const slot = this.particles[this.particleCursor];
-      this.particleCursor = (this.particleCursor + 1) % this.MAX_PARTICLES;
+      const idx = this.particleCursor;
+      const slot = this.particles[idx];
+      this.particleCursor = (idx + 1) % this.MAX_PARTICLES;
       slot.active = true;
       slot.x = x;
       slot.y = y;
@@ -1147,7 +1238,7 @@ export class ArenaEngine {
       slot.life = slot.maxLife;
       slot.scale = 0.6 + Math.random() * 0.8;
       slot.color.set(colorHex);
-      this.particleMesh.setColorAt(this.particleCursor, slot.color);
+      this.particleMesh.setColorAt(idx, slot.color);
     }
     if (this.particleMesh.instanceColor) {
       this.particleMesh.instanceColor.needsUpdate = true;
@@ -1252,8 +1343,9 @@ export class ArenaEngine {
 
     // Eject subtle glowing brass/energy casing to the right on ballistic shots
     if (this.perspective === 'first-person' && (spec.id === 'pulse-carbine' || spec.id === 'scatter-gun')) {
-      const slot = this.particles[this.particleCursor];
-      this.particleCursor = (this.particleCursor + 1) % this.MAX_PARTICLES;
+      const idx = this.particleCursor;
+      const slot = this.particles[idx];
+      this.particleCursor = (idx + 1) % this.MAX_PARTICLES;
       slot.active = true;
       slot.x = _vec3A.x + _vec3B.x * 0.48 + _vec3D.x * (rightOffset + 0.08);
       slot.y = _vec3A.y + _vec3B.y * 0.48 - 0.18;
@@ -1265,7 +1357,7 @@ export class ArenaEngine {
       slot.life = 0.28;
       slot.scale = 0.45;
       slot.color.setHex(spec.id === 'scatter-gun' ? 0xf97316 : 0xfbbf24);
-      this.particleMesh.setColorAt(this.particleCursor, slot.color);
+      this.particleMesh.setColorAt(idx, slot.color);
       if (this.particleMesh.instanceColor) {
         this.particleMesh.instanceColor.needsUpdate = true;
       }
@@ -1334,7 +1426,8 @@ export class ArenaEngine {
         const hit = hits[0];
         const hp: [number, number, number] = [hit.point.x, hit.point.y, hit.point.z];
         this.spawnTracer(visualOrigin, hp, spec.color);
-        this.spawnBurstParticles(hp[0], hp[1], hp[2], spec.color, p === 0 ? 7 : 3);
+        this.spawnBurstParticles(hp[0], hp[1], hp[2], '#ffb74d', p === 0 ? 5 : 2);
+        this.spawnBurstParticles(hp[0], hp[1], hp[2], '#4b525c', p === 0 ? 4 : 1);
 
         const targetPlayerId = hit.object.userData.targetPlayerId as string | undefined;
         const crateId = hit.object.userData.crateId as string | undefined;
@@ -1388,7 +1481,9 @@ export class ArenaEngine {
   private tick = (): void => {
     if (this.disposed) return;
 
-    const rawDt = this.clock.getDelta();
+    this.timer.update();
+    const rawDt = this.timer.getDelta();
+    const elapsedTime = this.timer.getElapsed();
     const dt = Math.min(rawDt, 0.05);
 
     if (this.hitstopTimer > 0) {
@@ -1399,9 +1494,8 @@ export class ArenaEngine {
 
     // Update arena animations (jump pads, radar arrays, biome motes, Sky clouds, spinning artifact)
     if (this.builtMap) {
-      const t = this.clock.elapsedTime;
       for (const ring of this.builtMap.jumpPadRings) {
-        ring.position.y = 0.45 + Math.sin(t * 4.5) * 0.14;
+        ring.position.y = 0.45 + Math.sin(elapsedTime * 4.5) * 0.14;
       }
       for (const dish of this.builtMap.radarDishes) {
         dish.rotation.y += dt * 0.65;
@@ -1410,13 +1504,13 @@ export class ArenaEngine {
         this.builtMap.ambientMotes.rotation.y += dt * 0.03;
       }
       if (this.builtMap.tiltedAtmosphere) {
-        this.builtMap.tiltedAtmosphere.update(dt, t, this.scene);
+        this.builtMap.tiltedAtmosphere.update(dt, elapsedTime, this.scene);
       }
       if (this.builtMap.cloudLayer) {
         this.builtMap.cloudLayer.rotation.y += dt * 0.006;
       }
       if (this.builtMap.skyMesh) {
-        this.builtMap.skyMesh.material.uniforms['time'].value = t * 1.5;
+        this.builtMap.skyMesh.material.uniforms['time'].value = elapsedTime * 1.5;
       }
       if (this.builtMap.relicGroup) {
         this.builtMap.relicGroup.rotation.y += dt * 0.9;
@@ -1443,11 +1537,7 @@ export class ArenaEngine {
     this.updateRemoteActors(dt);
     this.updateParticlesAndTracers(dt);
 
-    if (this.composer) {
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
-    }
+    this.renderFrame();
 
     if (this.isSoftwareGl) {
       this.afterDraw(this.tick);
@@ -1500,6 +1590,27 @@ export class ArenaEngine {
         (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0) +
         this.touchMoveX;
 
+      if (
+        !this.touchMode &&
+        document.pointerLockElement !== this.renderer.domElement &&
+        this.lastCursorX !== null
+      ) {
+        this.cursorActiveTimer = Math.max(0, this.cursorActiveTimer - realDt);
+        if (this.mouseFiring || this.adsHeld || this.cursorActiveTimer > 0) {
+          const rect = this.renderer.domElement.getBoundingClientRect();
+          if (rect.width > 40) {
+            const edgePx = rect.width * 0.09;
+            if (this.lastCursorX < rect.left + edgePx) {
+              const ratio = Math.min(1, (rect.left + edgePx - this.lastCursorX) / edgePx);
+              this.moveState.yaw += ratio * 2.2 * realDt;
+            } else if (this.lastCursorX > rect.right - edgePx) {
+              const ratio = Math.min(1, (this.lastCursorX - (rect.right - edgePx)) / edgePx);
+              this.moveState.yaw -= ratio * 2.2 * realDt;
+            }
+          }
+        }
+      }
+
       const sprintHeld = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint;
       this.sprinting = sprintHeld && Math.hypot(forward, right) > 0.2 && !this.moveState.crouching;
       const input: CharacterMoveInput = {
@@ -1507,13 +1618,19 @@ export class ArenaEngine {
         right: Math.max(-1, Math.min(1, right)),
         yaw: this.moveState.yaw,
         pitch: this.moveState.pitch,
-        jumpHeld: this.keys.has('Space'),
+        jumpHeld: this.keys.has('Space') || this.touchJumpHeld,
         jumpJustPressed: this.jumpJustPressed,
         sprintHeld,
-        crouchHeld: this.keys.has('KeyC') || this.keys.has('ControlLeft') || this.touchCrouch,
+        crouchHeld:
+          this.keys.has('KeyQ') ||
+          this.keys.has('KeyC') ||
+          this.keys.has('ControlLeft') ||
+          this.touchCrouch,
+        slideJustPressed: this.slideJustPressed,
         dashJustPressed: this.dashJustPressed,
       };
       this.jumpJustPressed = false;
+      this.slideJustPressed = false;
       this.dashJustPressed = false;
 
       stepCharacterMovement(this.moveState, input, this.currentMap, simDt);
@@ -1539,6 +1656,7 @@ export class ArenaEngine {
       this.tryFireWeapon();
     } else {
       this.jumpJustPressed = false;
+      this.slideJustPressed = false;
       this.dashJustPressed = false;
     }
 
@@ -1592,7 +1710,8 @@ export class ArenaEngine {
             proj.body.position.z,
           ];
           applyRadialExplosionImpulse(this.physicsWorld, exPos, proj.explosionRadius, proj.impulse);
-          this.spawnBurstParticles(exPos[0], exPos[1], exPos[2], '#ef4444', 24);
+          this.spawnBurstParticles(exPos[0], exPos[1], exPos[2], '#f59e0b', 14);
+          this.spawnBurstParticles(exPos[0], exPos[1], exPos[2], '#374151', 14);
           tacticalAudio.playExplosion();
           this.trauma = Math.min(1, this.trauma + 0.45);
 
@@ -1652,7 +1771,8 @@ export class ArenaEngine {
         reloading: this.reloading,
         reloadProgress: this.reloading ? 1 - Math.max(0, this.reloadTimer) / spec.reloadTime : 0,
         weaponId: this.weaponId,
-        dashReadyRatio: 1 - this.moveState.dashCooldownTimer / 2.2,
+        dashReadyRatio: 1 - this.moveState.dashCooldownTimer / MOVE_CONFIG.dashCooldown,
+        slideReadyRatio: 1 - this.moveState.slideCooldownTimer / MOVE_CONFIG.slideCooldown,
         speedMs,
         sliding: this.moveState.sliding,
         crouching: this.moveState.crouching,
@@ -1869,7 +1989,7 @@ export class ArenaEngine {
       actor.targetPitch,
       actor.fireRecoil,
       speed,
-      this.clock.elapsedTime,
+      this.timer.getElapsed(),
     );
   }
 
@@ -1911,7 +2031,10 @@ export class ArenaEngine {
       p.life -= dt;
       if (p.life <= 0) {
         p.active = false;
-        _mat4A.makeScale(0, 0, 0);
+        _vec3A.set(0, -500, 0);
+        _quatA.identity();
+        _scaleVec.set(0.001, 0.001, 0.001);
+        _mat4A.compose(_vec3A, _quatA, _scaleVec);
         this.particleMesh.setMatrixAt(i, _mat4A);
         continue;
       }
@@ -1996,8 +2119,8 @@ export class ArenaEngine {
     this.contactShadowTex.dispose();
     this.projGeo.dispose();
     this.projMat.dispose();
+    this.timer.dispose();
     this.disposeEnv();
-    this.composer?.dispose();
     this.renderer.dispose();
 
     if (this.renderer.domElement.parentNode === this.container) {

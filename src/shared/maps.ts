@@ -158,18 +158,18 @@ export const ARENA_MAPS: Record<MapId, ArenaMapSpec> = {
     description:
       'Multi-lane asphalt intersection with zebra crosswalks, sidewalks, parked sedans and vans, storefront awnings, clocktower rooftops, and neon city skyline.',
     halfExtent: 42,
-    skyTopColor: '#1d4ed8',
-    skyHorizonColor: '#93c5fd',
-    fogColor: '#64748b',
-    fogDensity: 0.0042,
-    sunColor: '#fff3db',
-    sunIntensity: 2.55,
-    hemiSkyColor: '#bae6fd',
-    hemiGroundColor: '#334155',
-    accentColor: '#F59E0B',
-    groundTint: '#64748b',
-    structureTint: '#475569',
-    trimTint: '#f59e0b',
+    skyTopColor: '#48596b',
+    skyHorizonColor: '#d9c09c',
+    fogColor: '#736d66',
+    fogDensity: 0.0052,
+    sunColor: '#ffdfb0',
+    sunIntensity: 2.85,
+    hemiSkyColor: '#9fb4c8',
+    hemiGroundColor: '#2d3138',
+    accentColor: '#d97706',
+    groundTint: '#4f555e',
+    structureTint: '#454c54',
+    trimTint: '#b45309',
     roads: [
       { id: 'tb-int', x: 0, z: 0, w: 13.5, d: 13.5, dir: 'intersection', crosswalks: ['n', 's', 'e', 'w'] },
       { id: 'tb-ave-n', x: 0, z: -24.25, w: 12.2, d: 35, dir: 'z', sidewalks: true },
@@ -179,20 +179,20 @@ export const ARENA_MAPS: Record<MapId, ArenaMapSpec> = {
     ],
     boxes: [
       // NW Quadrant: Clocktower & Cafe Corner
-      { id: 'metro-clocktower', x: -25, y: 0, z: -24, w: 11, h: 11.4, d: 11, kind: 'tower', color: '#8c4a3c', facade: 'brick', roofStyle: 'hip' },
-      { id: 'metro-cafe-deck', x: -16, y: 0, z: -15.5, w: 7, h: 3.4, d: 7, kind: 'bridge', color: '#b45309', facade: 'storefront', roofStyle: 'flat' },
-      // NE Quadrant: Corner Department Store & Terrace
-      { id: 'metro-dept-store', x: 25, y: 0, z: -24, w: 13, h: 7.4, d: 12, kind: 'tower', color: '#475569', facade: 'storefront', roofStyle: 'hvac' },
-      { id: 'metro-dept-terrace', x: 16, y: 0, z: -15.5, w: 6.8, h: 3.4, d: 7, kind: 'bridge', color: '#64748b', facade: 'storefront', roofStyle: 'flat' },
+      { id: 'metro-clocktower', x: -25, y: 0, z: -24, w: 11, h: 11.4, d: 11, kind: 'tower', color: '#75463b', facade: 'brick', roofStyle: 'hip' },
+      { id: 'metro-cafe-deck', x: -16, y: 0, z: -15.5, w: 7, h: 3.4, d: 7, kind: 'bridge', color: '#5c524a', facade: 'storefront', roofStyle: 'flat' },
+      // NE Quadrant: Corrugated Industrial Depot & Terrace
+      { id: 'metro-dept-store', x: 25, y: 0, z: -24, w: 13, h: 7.4, d: 12, kind: 'tower', color: '#783b34', facade: 'industrial', roofStyle: 'gable-z' },
+      { id: 'metro-dept-terrace', x: 16, y: 0, z: -15.5, w: 6.8, h: 3.4, d: 7, kind: 'bridge', color: '#4d555e', facade: 'storefront', roofStyle: 'flat' },
       // SW Quadrant: Brick Apartments & Corner Arcade
-      { id: 'metro-apts-sw', x: -25, y: 0, z: 24, w: 13, h: 8.2, d: 11, kind: 'tower', color: '#7c3f34', facade: 'brick', roofStyle: 'hvac' },
-      { id: 'metro-arcade-sw', x: -16, y: 0, z: 15.5, w: 7, h: 3.2, d: 6.5, kind: 'bridge', color: '#334155', facade: 'storefront', roofStyle: 'flat' },
-      // SE Quadrant: Tech Showroom & Curb Kiosk
-      { id: 'metro-showroom-se', x: 25, y: 0, z: 24, w: 12, h: 7.0, d: 12, kind: 'tower', color: '#1e293b', facade: 'storefront', roofStyle: 'hvac' },
-      { id: 'metro-plaza-kiosk', x: 14.5, y: 0, z: 14.5, w: 4.6, h: 2.6, d: 4.6, kind: 'cover', color: '#0284c7', facade: 'storefront', roofStyle: 'flat' },
-      // Curb planter cover boxes at crosswalk corners
-      { id: 'tb-planter-nw', x: -10.5, y: 0, z: -10.5, w: 2.6, h: 1.25, d: 2.6, kind: 'cover', color: '#64748b' },
-      { id: 'tb-planter-se', x: 10.5, y: 0, z: 10.5, w: 2.6, h: 1.25, d: 2.6, kind: 'cover', color: '#64748b' },
+      { id: 'metro-apts-sw', x: -25, y: 0, z: 24, w: 13, h: 8.2, d: 11, kind: 'tower', color: '#6b4037', facade: 'brick', roofStyle: 'hvac' },
+      { id: 'metro-arcade-sw', x: -16, y: 0, z: 15.5, w: 7, h: 3.2, d: 6.5, kind: 'bridge', color: '#3b434d', facade: 'storefront', roofStyle: 'flat' },
+      // SE Quadrant: Industrial Warehouse & Yard Kiosk
+      { id: 'metro-showroom-se', x: 25, y: 0, z: 24, w: 12, h: 7.0, d: 12, kind: 'tower', color: '#475059', facade: 'industrial', roofStyle: 'gable-x' },
+      { id: 'metro-plaza-kiosk', x: 14.5, y: 0, z: 14.5, w: 4.6, h: 2.6, d: 4.6, kind: 'cover', color: '#46525c', facade: 'storefront', roofStyle: 'flat' },
+      // Curb concrete cover blocks at crosswalk corners
+      { id: 'tb-planter-nw', x: -10.5, y: 0, z: -10.5, w: 2.6, h: 1.25, d: 2.6, kind: 'cover', color: '#5f666e' },
+      { id: 'tb-planter-se', x: 10.5, y: 0, z: 10.5, w: 2.6, h: 1.25, d: 2.6, kind: 'cover', color: '#5f666e' },
     ],
     ramps: [
       { id: 'tb-ramp-nw', x: -23.5, z: -15.5, w: 7.5, d: 3.8, yLow: 0, yHigh: 3.4, riseDir: '+x' },
@@ -208,12 +208,12 @@ export const ARENA_MAPS: Record<MapId, ArenaMapSpec> = {
     ],
     streetProps: [
       // Parked Cars & Vans along Avenue Lanes (axis-aligned for accurate collision)
-      { id: 'tb-car-n1', kind: 'sedan', x: -3.3, y: 0, z: -18.5, rotY: 0, color: '#ef4444', colliderHalf: [1.05, 0.78, 2.2] },
-      { id: 'tb-van-n2', kind: 'van', x: 3.4, y: 0, z: -28.5, rotY: Math.PI, color: '#e2e8f0', colliderHalf: [1.15, 1.05, 2.55] },
-      { id: 'tb-cruiser-s1', kind: 'cruiser', x: 3.3, y: 0, z: 17.5, rotY: Math.PI, color: '#1e3a8a', colliderHalf: [1.05, 0.84, 2.2] },
-      { id: 'tb-pickup-s2', kind: 'pickup', x: -3.4, y: 0, z: 28.5, rotY: 0, color: '#0284c7', colliderHalf: [1.1, 0.88, 2.4] },
-      { id: 'tb-sedan-w1', kind: 'sedan', x: -19.5, y: 0, z: 3.3, rotY: Math.PI / 2, color: '#f59e0b', colliderHalf: [2.2, 0.78, 1.05] },
-      { id: 'tb-van-e1', kind: 'van', x: 20.5, y: 0, z: -3.3, rotY: -Math.PI / 2, color: '#0ea5e9', colliderHalf: [2.55, 1.05, 1.15] },
+      { id: 'tb-car-n1', kind: 'sedan', x: -3.3, y: 0, z: -18.5, rotY: 0, color: '#6e2e2a', colliderHalf: [1.05, 0.78, 2.2] },
+      { id: 'tb-van-n2', kind: 'van', x: 3.4, y: 0, z: -28.5, rotY: Math.PI, color: '#a8b0ba', colliderHalf: [1.15, 1.05, 2.55] },
+      { id: 'tb-cruiser-s1', kind: 'cruiser', x: 3.3, y: 0, z: 17.5, rotY: Math.PI, color: '#222e42', colliderHalf: [1.05, 0.84, 2.2] },
+      { id: 'tb-pickup-s2', kind: 'pickup', x: -3.4, y: 0, z: 28.5, rotY: 0, color: '#3b4e5e', colliderHalf: [1.1, 0.88, 2.4] },
+      { id: 'tb-sedan-w1', kind: 'sedan', x: -19.5, y: 0, z: 3.3, rotY: Math.PI / 2, color: '#78623b', colliderHalf: [2.2, 0.78, 1.05] },
+      { id: 'tb-van-e1', kind: 'van', x: 20.5, y: 0, z: -3.3, rotY: -Math.PI / 2, color: '#4d5963', colliderHalf: [2.55, 1.05, 1.15] },
       // Intersection Traffic Lights
       { id: 'tb-sig-nw', kind: 'traffic-light', x: -7.4, y: 0.1, z: -7.4, rotY: 0, colliderHalf: [0.32, 2.4, 0.32] },
       { id: 'tb-sig-se', kind: 'traffic-light', x: 7.4, y: 0.1, z: 7.4, rotY: Math.PI, colliderHalf: [0.32, 2.4, 0.32] },
@@ -282,15 +282,15 @@ export const ARENA_MAPS: Record<MapId, ArenaMapSpec> = {
     trimTint: '#10b981',
     roads: [
       { id: 'ps-int', x: 0, z: 0, w: 12.2, d: 12.2, dir: 'intersection', crosswalks: ['n', 's', 'e', 'w'] },
-      { id: 'ps-rd-w', x: -24, z: 0, w: 36, d: 10.5, dir: 'x', sidewalks: true },
-      { id: 'ps-rd-e', x: 24, z: 0, w: 36, d: 10.5, dir: 'x', sidewalks: true },
-      { id: 'ps-rd-n', x: 0, z: -24, w: 10.5, d: 36, dir: 'z', sidewalks: true },
-      { id: 'ps-rd-s', x: 0, z: 24, w: 10.5, d: 36, dir: 'z', sidewalks: true },
-      // Driveways connecting streets to the 4 houses
-      { id: 'ps-drive-nw', x: -13.5, z: -12, w: 5, d: 14, dir: 'pad' },
-      { id: 'ps-drive-ne', x: 13.5, z: -12, w: 5, d: 14, dir: 'pad' },
-      { id: 'ps-drive-sw', x: -13.5, z: 12, w: 5, d: 14, dir: 'pad' },
-      { id: 'ps-drive-se', x: 13.5, z: 12, w: 5, d: 14, dir: 'pad' },
+      { id: 'ps-rd-w', x: -24.1, z: 0, w: 36, d: 10.5, dir: 'x', sidewalks: true },
+      { id: 'ps-rd-e', x: 24.1, z: 0, w: 36, d: 10.5, dir: 'x', sidewalks: true },
+      { id: 'ps-rd-n', x: 0, z: -24.1, w: 10.5, d: 36, dir: 'z', sidewalks: true },
+      { id: 'ps-rd-s', x: 0, z: 24.1, w: 10.5, d: 36, dir: 'z', sidewalks: true },
+      // Driveways connecting streets cleanly outside the raised sidewalks (z = ±7.65..±18.25)
+      { id: 'ps-drive-nw', x: -13.5, z: -13.0, w: 5, d: 10.6, dir: 'pad' },
+      { id: 'ps-drive-ne', x: 13.5, z: -13.0, w: 5, d: 10.6, dir: 'pad' },
+      { id: 'ps-drive-sw', x: -13.5, z: 13.0, w: 5, d: 10.6, dir: 'pad' },
+      { id: 'ps-drive-se', x: 13.5, z: 13.0, w: 5, d: 10.6, dir: 'pad' },
     ],
     boxes: [
       // NW Blue Colonial House & Porch
@@ -323,12 +323,12 @@ export const ARENA_MAPS: Record<MapId, ArenaMapSpec> = {
     ],
     streetProps: [
       // Vehicles in Driveways & Street Curbs
-      { id: 'ps-sedan-nw', kind: 'sedan', x: -13.5, y: 0, z: -14, rotY: 0, color: '#3b82f6', colliderHalf: [1.05, 0.78, 2.2] },
-      { id: 'ps-pickup-ne', kind: 'pickup', x: 13.5, y: 0, z: -14, rotY: 0, color: '#dc2626', colliderHalf: [1.1, 0.88, 2.4] },
-      { id: 'ps-van-sw', kind: 'van', x: -13.5, y: 0, z: 14, rotY: Math.PI, color: '#10b981', colliderHalf: [1.15, 1.05, 2.55] },
-      { id: 'ps-sedan-se', kind: 'sedan', x: 13.5, y: 0, z: 14, rotY: Math.PI, color: '#f59e0b', colliderHalf: [1.05, 0.78, 2.2] },
-      { id: 'ps-cruiser-w', kind: 'cruiser', x: -24, y: 0, z: 2.8, rotY: Math.PI / 2, color: '#1e3a8a', colliderHalf: [2.2, 0.84, 1.05] },
-      { id: 'ps-sedan-e', kind: 'sedan', x: 24, y: 0, z: -2.8, rotY: -Math.PI / 2, color: '#e2e8f0', colliderHalf: [2.2, 0.78, 1.05] },
+      { id: 'ps-sedan-nw', kind: 'sedan', x: -13.5, y: 0, z: -14, rotY: 0, color: '#335375', colliderHalf: [1.05, 0.78, 2.2] },
+      { id: 'ps-pickup-ne', kind: 'pickup', x: 13.5, y: 0, z: -14, rotY: 0, color: '#782b2b', colliderHalf: [1.1, 0.88, 2.4] },
+      { id: 'ps-van-sw', kind: 'van', x: -13.5, y: 0, z: 14, rotY: Math.PI, color: '#365446', colliderHalf: [1.15, 1.05, 2.55] },
+      { id: 'ps-sedan-se', kind: 'sedan', x: 13.5, y: 0, z: 14, rotY: Math.PI, color: '#8f692e', colliderHalf: [1.05, 0.78, 2.2] },
+      { id: 'ps-cruiser-w', kind: 'cruiser', x: -24, y: 0, z: 2.8, rotY: Math.PI / 2, color: '#1e2e4d', colliderHalf: [2.2, 0.84, 1.05] },
+      { id: 'ps-sedan-e', kind: 'sedan', x: 24, y: 0, z: -2.8, rotY: -Math.PI / 2, color: '#bcc4ce', colliderHalf: [2.2, 0.78, 1.05] },
       // Suburban Streetlamps, Mailboxes, Picket Fences & Hydrants
       { id: 'ps-lamp-1', kind: 'streetlamp', x: -6.5, y: 0.1, z: -18, rotY: 0 },
       { id: 'ps-lamp-2', kind: 'streetlamp', x: 6.5, y: 0.1, z: 18, rotY: Math.PI },
@@ -427,10 +427,10 @@ export const ARENA_MAPS: Record<MapId, ArenaMapSpec> = {
       { id: 'dh-pump-2', kind: 'gas-pump', x: -6.5, y: 0, z: -15, rotY: 0, colliderHalf: [0.65, 1.2, 0.55] },
       { id: 'dh-totem', kind: 'fuel-totem', x: -24, y: 0, z: -9.5, rotY: 0.25, colliderHalf: [0.85, 3.2, 0.55] },
       // Highway Vehicles
-      { id: 'dh-pickup-1', kind: 'pickup', x: -21, y: 0, z: -3.2, rotY: Math.PI / 2, color: '#ea580c', colliderHalf: [2.4, 0.88, 1.1] },
-      { id: 'dh-van-1', kind: 'van', x: 18, y: 0, z: 3.2, rotY: -Math.PI / 2, color: '#f8fafc', colliderHalf: [2.55, 1.05, 1.15] },
-      { id: 'dh-cruiser-1', kind: 'cruiser', x: 26, y: 0, z: 12, rotY: -0.3, color: '#1e3a8a', colliderHalf: [1.1, 0.84, 2.2] },
-      { id: 'dh-sedan-1', kind: 'sedan', x: -14, y: 0, z: 14, rotY: 0, color: '#ef4444', colliderHalf: [1.05, 0.78, 2.2] },
+      { id: 'dh-pickup-1', kind: 'pickup', x: -21, y: 0, z: -3.2, rotY: Math.PI / 2, color: '#9c4c28', colliderHalf: [2.4, 0.88, 1.1] },
+      { id: 'dh-van-1', kind: 'van', x: 18, y: 0, z: 3.2, rotY: -Math.PI / 2, color: '#c8cfd6', colliderHalf: [2.55, 1.05, 1.15] },
+      { id: 'dh-cruiser-1', kind: 'cruiser', x: 26, y: 0, z: 12, rotY: -0.3, color: '#1e2e4a', colliderHalf: [1.1, 0.84, 2.2] },
+      { id: 'dh-sedan-1', kind: 'sedan', x: -14, y: 0, z: 14, rotY: 0, color: '#7a2f2f', colliderHalf: [1.05, 0.78, 2.2] },
       // Highway Streetlamps & Roadside Billboards
       { id: 'dh-lamp-1', kind: 'streetlamp', x: -28, y: 0, z: -7.5, rotY: Math.PI / 2 },
       { id: 'dh-lamp-2', kind: 'streetlamp', x: 4, y: 0, z: -7.5, rotY: Math.PI / 2 },
@@ -475,22 +475,22 @@ export const ARENA_MAPS: Record<MapId, ArenaMapSpec> = {
     description:
       'Multi-tier steel foundry with elevated catwalks, sloped loading ramps, jump vents, and armored cargo cover.',
     halfExtent: 38,
-    skyTopColor: '#244b7a',
-    skyHorizonColor: '#c47247',
-    fogColor: '#5c4a46',
-    fogDensity: 0.0045,
-    sunColor: '#ffd4a3',
-    sunIntensity: 2.7,
-    hemiSkyColor: '#a5c9ff',
-    hemiGroundColor: '#5e3c28',
-    accentColor: '#F59E0B',
-    groundTint: '#363c48',
-    structureTint: '#4d5768',
-    trimTint: '#f59e0b',
+    skyTopColor: '#404f5e',
+    skyHorizonColor: '#dfc49c',
+    fogColor: '#6b655e',
+    fogDensity: 0.0054,
+    sunColor: '#ffdfb2',
+    sunIntensity: 2.9,
+    hemiSkyColor: '#9db1c4',
+    hemiGroundColor: '#2a2e34',
+    accentColor: '#d97706',
+    groundTint: '#3b4046',
+    structureTint: '#484f58',
+    trimTint: '#b45309',
     boxes: [
       // Central smelter core monument (landmark visible from spawn)
       { id: 'core-base', x: 0, y: 0, z: 0, w: 6.5, h: 3.4, d: 6.5, kind: 'core' },
-      { id: 'core-spire', x: 0, y: 3.4, z: 0, w: 3.2, h: 9.5, d: 3.2, kind: 'tower', color: '#272c35' },
+      { id: 'core-spire', x: 0, y: 3.4, z: 0, w: 3.2, h: 9.5, d: 3.2, kind: 'tower', color: '#454c54', facade: 'industrial', roofStyle: 'gable-z' },
       // East & West elevated catwalk platforms
       { id: 'catwalk-east', x: 16, y: 0, z: 0, w: 7, h: 3.0, d: 18, kind: 'bridge' },
       { id: 'catwalk-west', x: -16, y: 0, z: 0, w: 7, h: 3.0, d: 18, kind: 'bridge' },
@@ -498,15 +498,15 @@ export const ARENA_MAPS: Record<MapId, ArenaMapSpec> = {
       { id: 'balcony-north', x: 0, y: 0, z: -22, w: 16, h: 3.4, d: 5.5, kind: 'bridge' },
       { id: 'balcony-south', x: 0, y: 0, z: 22, w: 16, h: 3.4, d: 5.5, kind: 'bridge' },
       // Tactical shipping container cover blocks around center
-      { id: 'cover-nw', x: -8.5, y: 0, z: -9, w: 4.2, h: 2.3, d: 2.4, kind: 'cover', color: '#b45309' },
-      { id: 'cover-ne', x: 8.5, y: 0, z: -9, w: 4.2, h: 2.3, d: 2.4, kind: 'cover', color: '#334155' },
-      { id: 'cover-sw', x: -8.5, y: 0, z: 9, w: 4.2, h: 2.3, d: 2.4, kind: 'cover', color: '#334155' },
-      { id: 'cover-se', x: 8.5, y: 0, z: 9, w: 4.2, h: 2.3, d: 2.4, kind: 'cover', color: '#b45309' },
-      // Corner industrial pylons
-      { id: 'pylon-nw', x: -25, y: 0, z: -25, w: 4, h: 8, d: 4, kind: 'tower' },
-      { id: 'pylon-ne', x: 25, y: 0, z: -25, w: 4, h: 8, d: 4, kind: 'tower' },
-      { id: 'pylon-sw', x: -25, y: 0, z: 25, w: 4, h: 8, d: 4, kind: 'tower' },
-      { id: 'pylon-se', x: 25, y: 0, z: 25, w: 4, h: 8, d: 4, kind: 'tower' },
+      { id: 'cover-nw', x: -8.5, y: 0, z: -9, w: 4.2, h: 2.3, d: 2.4, kind: 'cover', color: '#7a3830' },
+      { id: 'cover-ne', x: 8.5, y: 0, z: -9, w: 4.2, h: 2.3, d: 2.4, kind: 'cover', color: '#3b464f' },
+      { id: 'cover-sw', x: -8.5, y: 0, z: 9, w: 4.2, h: 2.3, d: 2.4, kind: 'cover', color: '#48523d' },
+      { id: 'cover-se', x: 8.5, y: 0, z: 9, w: 4.2, h: 2.3, d: 2.4, kind: 'cover', color: '#7a3830' },
+      // Corner industrial corrugated warehouses & towers
+      { id: 'pylon-nw', x: -25, y: 0, z: -25, w: 4, h: 8, d: 4, kind: 'tower', color: '#783a34', facade: 'industrial', roofStyle: 'gable-z' },
+      { id: 'pylon-ne', x: 25, y: 0, z: -25, w: 4, h: 8, d: 4, kind: 'tower', color: '#49525b', facade: 'industrial', roofStyle: 'gable-x' },
+      { id: 'pylon-sw', x: -25, y: 0, z: 25, w: 4, h: 8, d: 4, kind: 'tower', color: '#49525b', facade: 'industrial', roofStyle: 'gable-x' },
+      { id: 'pylon-se', x: 25, y: 0, z: 25, w: 4, h: 8, d: 4, kind: 'tower', color: '#783a34', facade: 'industrial', roofStyle: 'gable-z' },
     ],
     ramps: [
       { id: 'ramp-east-n', x: 16, z: -13, w: 4.6, d: 8, yLow: 0, yHigh: 3.0, riseDir: '+z' },
