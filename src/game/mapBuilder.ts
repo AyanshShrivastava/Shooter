@@ -20,7 +20,15 @@ import {
   buildTiltedBoulevardAtmosphere,
   UrbanAtmosphereHandle,
 } from './atmosphericParticles';
-import { getRealSurfaceTextures, preloadRealSurfaceTextures } from './realMaterials';
+import {
+  getBiomeHdriTexture,
+  getBiomeSkyDomeTexture,
+  getRealSurfaceTextures,
+  getSkyDomePresetForMap,
+  liftPolyHavenTint,
+  preloadRealSurfaceTextures,
+  RealSurfaceTextures,
+} from './realMaterials';
 
 function createBotanicalClusterGeo(width: number, height: number): THREE.BufferGeometry {
   const planes: THREE.BufferGeometry[] = [];
@@ -525,8 +533,9 @@ function createLowPolyOuterTerrain(map: ArenaMapSpec): THREE.BufferGeometry {
 }
 
 function createDisplacedCliffGeometry(seed: number): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(1, 18, 12);
+  const geo = new THREE.SphereGeometry(1, 20, 14);
   const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
   const rand = seededRand(seed);
   const phaseA = rand() * 6.28;
   const phaseB = rand() * 6.28;
@@ -544,7 +553,11 @@ function createDisplacedCliffGeometry(seed: number): THREE.BufferGeometry {
     vz *= scaleXZ;
     vy = vy * 1.15 + Math.abs(n) * 0.32;
     pos.setXYZ(i, vx, vy, vz);
+    if (uv) {
+      uv.setXY(i, uv.getX(i) * 3.5, uv.getY(i) * 2.2);
+    }
   }
+  if (uv) uv.needsUpdate = true;
   geo.computeVertexNormals();
   return geo;
 }
@@ -585,31 +598,50 @@ export function setupSceneEnvironment(
   renderer: THREE.WebGLRenderer,
   map?: ArenaMapSpec,
 ): () => void {
-  const envScene = new THREE.Scene();
   const mapId: MapId = map?.id ?? 'obsidian-foundry';
-
-  const { sky } = createConfiguredSky(mapId, false);
-  envScene.add(sky);
-
-  // Warm/cool ground bounce cap below horizon so undersides don't turn pitch-black in reflections
-  const groundGeo = new THREE.SphereGeometry(200, 16, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5);
-  const groundMat = new THREE.MeshBasicMaterial({
-    color: map?.hemiGroundColor ?? '#3b2e26',
-    side: THREE.BackSide,
-  });
-  const groundBowl = new THREE.Mesh(groundGeo, groundMat);
-  envScene.add(groundBowl);
-
+  const hdriTex = getBiomeHdriTexture(mapId);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const envTex = pmrem.fromScene(envScene, 0.04).texture;
+
+  let envTex: THREE.Texture;
+  if (hdriTex) {
+    pmrem.compileEquirectangularShader();
+    envTex = pmrem.fromEquirectangular(hdriTex).texture;
+  } else {
+    const envScene = new THREE.Scene();
+    const skyTex = getBiomeSkyDomeTexture(renderer, mapId);
+    const skyGeo = new THREE.SphereGeometry(195, 24, 16);
+    const skyDomeMat = new THREE.MeshBasicMaterial({
+      map: skyTex,
+      side: THREE.BackSide,
+    });
+    const skyDome = new THREE.Mesh(skyGeo, skyDomeMat);
+    skyDome.rotation.y = -Math.PI * 0.42;
+    envScene.add(skyDome);
+
+    const groundGeo = new THREE.SphereGeometry(188, 16, 8, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.48);
+    const groundMat = new THREE.MeshBasicMaterial({
+      color: map?.hemiGroundColor ?? '#3b2e26',
+      side: THREE.BackSide,
+    });
+    const groundBowl = new THREE.Mesh(groundGeo, groundMat);
+    envScene.add(groundBowl);
+
+    envTex = pmrem.fromScene(envScene, 0.035).texture;
+    skyGeo.dispose();
+    skyDomeMat.dispose();
+    groundGeo.dispose();
+    groundMat.dispose();
+  }
+
   scene.environment = envTex;
-  scene.environmentIntensity = 0.56;
+  scene.environmentIntensity =
+    mapId === 'neon-rooftop' || mapId === 'borealis-citadel'
+      ? 0.55
+      : mapId === 'cyber-harbor'
+        ? 0.72
+        : 0.65;
 
   pmrem.dispose();
-  sky.geometry.dispose();
-  sky.material.dispose();
-  groundGeo.dispose();
-  groundMat.dispose();
 
   return () => {
     envTex.dispose();
@@ -671,6 +703,7 @@ function addArchitecturalDetail(
   radarDishes: THREE.Object3D[],
   disposables: Array<{ dispose: () => void }>,
   batches: ArchBatchAccumulator,
+  surfaces: RealSurfaceTextures,
   steelMat: THREE.Material,
   trimMat: THREE.Material,
   containerMat: THREE.Material,
@@ -721,13 +754,23 @@ function addArchitecturalDetail(
     if (b.id === 'fountain-base' || b.id === 'sunken-pool-curb') {
       const waterGeo =
         b.id === 'fountain-base'
-          ? new THREE.CylinderGeometry(b.w * 0.44, b.w * 0.44, 0.08, 16)
+          ? new THREE.CylinderGeometry(b.w * 0.44, b.w * 0.44, 0.08, 20)
           : new THREE.PlaneGeometry(b.w * 0.9, b.d * 0.85);
       if (b.id !== 'fountain-base') waterGeo.rotateX(-Math.PI / 2);
+      const waterUv = waterGeo.attributes.uv;
+      if (waterUv) {
+        for (let i = 0; i < waterUv.count; i++) {
+          waterUv.setXY(i, waterUv.getX(i) * 3.5, waterUv.getY(i) * 3.5);
+        }
+        waterUv.needsUpdate = true;
+      }
       const waterMat = new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
+        color: 0x0e4756,
+        normalMap: surfaces.waterNor,
+        normalScale: new THREE.Vector2(0.45, 0.45),
         roughness: 0.08,
-        metalness: 0.68,
+        metalness: 0.45,
+        envMapIntensity: 1.35,
       });
       const waterMesh = new THREE.Mesh(waterGeo, waterMat);
       waterMesh.position.set(b.x, b.y + b.h + 0.02, b.z);
@@ -753,9 +796,13 @@ function addArchitecturalDetail(
       }
       const roofGeo = new THREE.ConeGeometry(b.w * 0.58, 3.4, 12);
       const roofMat = new THREE.MeshStandardMaterial({
-        color: 0x0f766e,
-        roughness: 0.68,
-        metalness: 0.22,
+        map: surfaces.shingleDiff,
+        normalMap: surfaces.shingleNor,
+        normalScale: new THREE.Vector2(1.1, 1.1),
+        roughnessMap: surfaces.shingleRough,
+        color: 0x3b6e66,
+        roughness: 0.84,
+        metalness: 0.1,
       });
       const roof = new THREE.Mesh(roofGeo, roofMat);
       roof.position.set(b.x, b.y + b.h + 4.4 + 1.7, b.z);
@@ -807,9 +854,13 @@ function addArchitecturalDetail(
       // Multi-tier flared pagoda eaves + finial spire
       const eaveRadius = Math.max(b.w, b.d) * 0.88;
       const eaveMat = new THREE.MeshStandardMaterial({
-        color: 0x334155,
-        roughness: 0.68,
-        metalness: 0.24,
+        map: surfaces.shingleDiff,
+        normalMap: surfaces.shingleNor,
+        normalScale: new THREE.Vector2(1.15, 1.15),
+        roughnessMap: surfaces.shingleRough,
+        color: 0x3b495e,
+        roughness: 0.72,
+        metalness: 0.2,
       });
       const tier1Geo = new THREE.ConeGeometry(eaveRadius, 1.15, 4);
       const tier1 = new THREE.Mesh(tier1Geo, eaveMat);
@@ -832,9 +883,13 @@ function addArchitecturalDetail(
     } else if (mapId === 'safehouse-manor' || mapId === 'estate-garden') {
       // Pitched slate/terracotta architectural hip roof + warm window trim band
       const hipMat = new THREE.MeshStandardMaterial({
-        color: mapId === 'estate-garden' ? 0x1e4d3b : 0x3f2e26,
-        roughness: 0.78,
-        metalness: 0.1,
+        map: surfaces.shingleDiff,
+        normalMap: surfaces.shingleNor,
+        normalScale: new THREE.Vector2(1.2, 1.2),
+        roughnessMap: surfaces.shingleRough,
+        color: mapId === 'estate-garden' ? 0x3a6452 : 0x5c4438,
+        roughness: 0.82,
+        metalness: 0.08,
       });
       const roofGeo = new THREE.ConeGeometry(Math.max(b.w, b.d) * 0.82, 1.9, 4);
       const roof = new THREE.Mesh(roofGeo, hipMat);
@@ -905,17 +960,30 @@ function addBiomeLowPolyScenery(
 
   if (map.id === 'borealis-citadel') {
     const count = 34;
-    const trunkGeo = new THREE.CylinderGeometry(0.28, 0.45, 2.6, 10);
-    const trunkMat = new THREE.MeshStandardMaterial({ map: surfaces.barkDiff, color: 0x8a6d56, roughness: 0.92 });
-    const foliageGeo = new THREE.ConeGeometry(2.1, 4.6, 12);
-    const foliageMat = new THREE.MeshStandardMaterial({ map: surfaces.foliageLeafDiff, color: 0x3f7064, roughness: 0.86 });
-    const snowCapGeo = new THREE.ConeGeometry(1.45, 2.2, 12);
-    const snowMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.65 });
+    const trunkGeo = new THREE.CylinderGeometry(0.24, 0.42, 2.8, 10);
+    const trunkMat = new THREE.MeshStandardMaterial({
+      map: surfaces.barkDiff,
+      normalMap: surfaces.barkNor,
+      normalScale: new THREE.Vector2(1.35, 1.35),
+      color: 0x8a6d56,
+      roughness: 0.92,
+    });
+    const foliageGeo = createBotanicalClusterGeo(3.4, 3.8);
+    const foliageMat = new THREE.MeshStandardMaterial({
+      map: surfaces.foliageCardDiff,
+      normalMap: surfaces.foliageCardNor,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: surfaces.foliageCardRough,
+      color: 0xffffff,
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.72,
+    });
 
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
-    const leaves = new THREE.InstancedMesh(foliageGeo, foliageMat, count);
-    const snows = new THREE.InstancedMesh(snowCapGeo, snowMat, count);
+    const leaves = new THREE.InstancedMesh(foliageGeo, foliageMat, count * 2);
     const tint = new THREE.Color();
+    const pinePalette = [0x4c786a, 0x628c7d, 0x88a89f, 0xbfcfd6];
 
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + (rand() - 0.5) * 0.14;
@@ -924,31 +992,47 @@ function addBiomeLowPolyScenery(
       const pz = Math.sin(angle) * dist;
       const s = 0.85 + rand() * 0.7;
 
-      dummy.position.set(px, 1.2 * s, pz);
+      dummy.position.set(px, 1.3 * s, pz);
       dummy.rotation.set(0, rand() * Math.PI, 0);
       dummy.scale.setScalar(s);
       dummy.updateMatrix();
       trunks.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(px, 4.1 * s, pz);
+      dummy.position.set(px, 3.6 * s, pz);
+      dummy.scale.set(s * 1.1, s * 1.0, s * 1.1);
       dummy.updateMatrix();
-      leaves.setMatrixAt(i, dummy.matrix);
-      tint.setHex(0x8bbab0).offsetHSL((rand() - 0.5) * 0.04, 0, (rand() - 0.5) * 0.08);
-      leaves.setColorAt(i, tint);
+      leaves.setMatrixAt(i * 2, dummy.matrix);
+      leaves.setColorAt(i * 2, tint.setHex(pinePalette[i % pinePalette.length]));
 
-      dummy.position.set(px, 5.7 * s, pz);
+      dummy.position.set(px, 5.1 * s, pz);
+      dummy.rotation.set(0, rand() * Math.PI, 0);
+      dummy.scale.set(s * 0.78, s * 0.82, s * 0.78);
       dummy.updateMatrix();
-      snows.setMatrixAt(i, dummy.matrix);
+      leaves.setMatrixAt(i * 2 + 1, dummy.matrix);
+      leaves.setColorAt(i * 2 + 1, tint.setHex(0xd4e2ea));
     }
     trunks.computeBoundingSphere();
     leaves.computeBoundingSphere();
-    snows.computeBoundingSphere();
-    root.add(trunks, leaves, snows);
-    disposables.push(trunkGeo, trunkMat, foliageGeo, foliageMat, snowCapGeo, snowMat);
+    root.add(trunks, leaves);
+    disposables.push(trunkGeo, trunkMat, foliageGeo, foliageMat);
   } else if (map.id === 'helios-outpost') {
     const count = 28;
-    const mesaGeo = new THREE.CylinderGeometry(1.8, 3.6, 7.5, 14);
-    const mesaMat = new THREE.MeshStandardMaterial({ color: 0xb9683a, roughness: 0.92 });
+    const mesaGeo = new THREE.CylinderGeometry(1.8, 3.6, 7.5, 16);
+    const mesaUv = mesaGeo.attributes.uv;
+    if (mesaUv) {
+      for (let i = 0; i < mesaUv.count; i++) {
+        mesaUv.setXY(i, mesaUv.getX(i) * 3.0, mesaUv.getY(i) * 2.0);
+      }
+      mesaUv.needsUpdate = true;
+    }
+    const mesaMat = new THREE.MeshStandardMaterial({
+      map: surfaces.naturalRockDiff,
+      normalMap: surfaces.naturalRockNor,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughnessMap: surfaces.naturalRockRough,
+      color: 0xc27044,
+      roughness: 0.92,
+    });
     const mesas = new THREE.InstancedMesh(mesaGeo, mesaMat, count);
     const tint = new THREE.Color();
     for (let i = 0; i < count; i++) {
@@ -961,7 +1045,7 @@ function addBiomeLowPolyScenery(
       dummy.scale.set(sx, sy, sx * (0.8 + rand() * 0.4));
       dummy.updateMatrix();
       mesas.setMatrixAt(i, dummy.matrix);
-      tint.setHex(0xb9683a).offsetHSL(0, 0, (rand() - 0.5) * 0.12);
+      tint.setHex(0xc87a4e).offsetHSL(0, 0, (rand() - 0.5) * 0.12);
       mesas.setColorAt(i, tint);
     }
     mesas.computeBoundingSphere();
@@ -969,7 +1053,7 @@ function addBiomeLowPolyScenery(
     disposables.push(mesaGeo, mesaMat);
   } else if (map.id === 'estate-garden') {
     const treeCount = 30;
-    const trunkGeo = new THREE.CylinderGeometry(0.2, 0.32, 2.2, 10);
+    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.3, 2.4, 10);
     const trunkMat = new THREE.MeshStandardMaterial({
       map: surfaces.barkDiff,
       normalMap: surfaces.barkNor,
@@ -977,10 +1061,19 @@ function addBiomeLowPolyScenery(
       color: 0x8a6d56,
       roughness: 0.92,
     });
-    const cypressGeo = new THREE.ConeGeometry(1.35, 6.2, 12);
-    const cypressMat = new THREE.MeshStandardMaterial({ map: surfaces.foliageLeafDiff, color: 0x3b6e4a, roughness: 0.86 });
+    const crownGeo = createBotanicalClusterGeo(2.5, 3.8);
+    const crownMat = new THREE.MeshStandardMaterial({
+      map: surfaces.foliageCardDiff,
+      normalMap: surfaces.foliageCardNor,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: surfaces.foliageCardRough,
+      color: 0xffffff,
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.7,
+    });
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
-    const foliage = new THREE.InstancedMesh(cypressGeo, cypressMat, treeCount);
+    const foliage = new THREE.InstancedMesh(crownGeo, crownMat, treeCount * 2);
     const tint = new THREE.Color();
     for (let i = 0; i < treeCount; i++) {
       const angle = (i / treeCount) * Math.PI * 2 + (rand() - 0.5) * 0.16;
@@ -992,16 +1085,24 @@ function addBiomeLowPolyScenery(
       dummy.updateMatrix();
       trunks.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(Math.cos(angle) * dist, 4.2 * s, Math.sin(angle) * dist);
+      tint.setHex(0x699a62).offsetHSL((rand() - 0.5) * 0.05, 0, (rand() - 0.5) * 0.08);
+      dummy.position.set(Math.cos(angle) * dist, 3.4 * s, Math.sin(angle) * dist);
+      dummy.scale.set(s, s, s);
       dummy.updateMatrix();
-      foliage.setMatrixAt(i, dummy.matrix);
-      tint.setHex(0x6b9e78).offsetHSL((rand() - 0.5) * 0.05, 0, (rand() - 0.5) * 0.08);
-      foliage.setColorAt(i, tint);
+      foliage.setMatrixAt(i * 2, dummy.matrix);
+      foliage.setColorAt(i * 2, tint);
+
+      dummy.position.set(Math.cos(angle) * dist, 5.1 * s, Math.sin(angle) * dist);
+      dummy.rotation.set(0, rand() * Math.PI, 0);
+      dummy.scale.set(s * 0.74, s * 0.78, s * 0.74);
+      dummy.updateMatrix();
+      foliage.setMatrixAt(i * 2 + 1, dummy.matrix);
+      foliage.setColorAt(i * 2 + 1, tint);
     }
     trunks.computeBoundingSphere();
     foliage.computeBoundingSphere();
     root.add(trunks, foliage);
-    disposables.push(trunkGeo, trunkMat, cypressGeo, cypressMat);
+    disposables.push(trunkGeo, trunkMat, crownGeo, crownMat);
 
     const bushCount = 36;
     const bushGeo = createBotanicalClusterGeo(1.75, 1.65);
@@ -1033,28 +1134,51 @@ function addBiomeLowPolyScenery(
     disposables.push(bushGeo, bushMat);
   } else if (map.id === 'safehouse-manor') {
     const count = 32;
-    const trunkGeo = new THREE.CylinderGeometry(0.3, 0.45, 2.5, 6);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9, flatShading: true });
-    const spruceGeo = new THREE.ConeGeometry(2.3, 4.4, 6);
-    const spruceMat = new THREE.MeshStandardMaterial({ color: 0x1e3a2f, roughness: 0.85, flatShading: true });
+    const trunkGeo = new THREE.CylinderGeometry(0.24, 0.42, 2.8, 10);
+    const trunkMat = new THREE.MeshStandardMaterial({
+      map: surfaces.barkDiff,
+      normalMap: surfaces.barkNor,
+      normalScale: new THREE.Vector2(1.35, 1.35),
+      color: 0x846850,
+      roughness: 0.92,
+    });
+    const spruceGeo = createBotanicalClusterGeo(3.3, 3.6);
+    const spruceMat = new THREE.MeshStandardMaterial({
+      map: surfaces.foliageCardDiff,
+      normalMap: surfaces.foliageCardNor,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: surfaces.foliageCardRough,
+      color: 0xffffff,
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.72,
+    });
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
-    const spruces = new THREE.InstancedMesh(spruceGeo, spruceMat, count);
+    const spruces = new THREE.InstancedMesh(spruceGeo, spruceMat, count * 2);
     const tint = new THREE.Color();
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + (rand() - 0.5) * 0.15;
       const dist = map.halfExtent + 8 + rand() * 24;
       const s = 0.9 + rand() * 0.7;
-      dummy.position.set(Math.cos(angle) * dist, 1.2 * s, Math.sin(angle) * dist);
+      dummy.position.set(Math.cos(angle) * dist, 1.3 * s, Math.sin(angle) * dist);
       dummy.rotation.set(0, rand() * Math.PI, 0);
       dummy.scale.setScalar(s);
       dummy.updateMatrix();
       trunks.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(Math.cos(angle) * dist, 3.8 * s, Math.sin(angle) * dist);
+      tint.setHex(0x4f7858).offsetHSL(0, 0, (rand() - 0.5) * 0.1);
+      dummy.position.set(Math.cos(angle) * dist, 3.4 * s, Math.sin(angle) * dist);
+      dummy.scale.set(s * 1.1, s, s * 1.1);
       dummy.updateMatrix();
-      spruces.setMatrixAt(i, dummy.matrix);
-      tint.setHex(0x1e3a2f).offsetHSL(0, 0, (rand() - 0.5) * 0.1);
-      spruces.setColorAt(i, tint);
+      spruces.setMatrixAt(i * 2, dummy.matrix);
+      spruces.setColorAt(i * 2, tint);
+
+      dummy.position.set(Math.cos(angle) * dist, 4.9 * s, Math.sin(angle) * dist);
+      dummy.rotation.set(0, rand() * Math.PI, 0);
+      dummy.scale.set(s * 0.75, s * 0.8, s * 0.75);
+      dummy.updateMatrix();
+      spruces.setMatrixAt(i * 2 + 1, dummy.matrix);
+      spruces.setColorAt(i * 2 + 1, tint);
     }
     trunks.computeBoundingSphere();
     spruces.computeBoundingSphere();
@@ -1063,9 +1187,23 @@ function addBiomeLowPolyScenery(
 
     const cabinCount = 10;
     const cabinGeo = createBeveledBoxGeometry(4.2, 2.8, 5.2, 0.15, 2.5);
-    const cabinMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8, flatShading: true });
+    const cabinMat = new THREE.MeshStandardMaterial({
+      map: surfaces.sidingDiff ?? surfaces.clapboardDiff,
+      normalMap: surfaces.sidingNor,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: surfaces.sidingRough,
+      color: 0x8b6246,
+      roughness: 0.82,
+    });
     const cabinRoofGeo = new THREE.ConeGeometry(3.7, 2.1, 4);
-    const cabinRoofMat = new THREE.MeshStandardMaterial({ color: 0x332721, roughness: 0.82, flatShading: true });
+    const cabinRoofMat = new THREE.MeshStandardMaterial({
+      map: surfaces.shingleDiff,
+      normalMap: surfaces.shingleNor,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: surfaces.shingleRough,
+      color: 0x4a3b34,
+      roughness: 0.84,
+    });
     const cabins = new THREE.InstancedMesh(cabinGeo, cabinMat, cabinCount);
     const cabinRoofs = new THREE.InstancedMesh(cabinRoofGeo, cabinRoofMat, cabinCount);
     for (let i = 0; i < cabinCount; i++) {
@@ -1090,21 +1228,23 @@ function addBiomeLowPolyScenery(
     disposables.push(cabinGeo, cabinMat, cabinRoofGeo, cabinRoofMat);
   } else if (map.id === 'neon-rooftop') {
     const towerCount = 32;
-    const towerGeo = createBeveledBoxGeometry(12, 60, 12, 0.35, 6);
+    const towerGeo = createBeveledBoxGeometry(12, 60, 12, 0.35, 8);
     const towerMat = new THREE.MeshStandardMaterial({
-      color: 0x0f172a,
-      roughness: 0.72,
-      metalness: 0.45,
-      flatShading: true,
+      map: surfaces.skyscraperDiff,
+      roughnessMap: surfaces.skyscraperRough,
+      normalMap: surfaces.weatheredConcreteNor,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      color: 0x4b5c78,
+      roughness: 0.52,
+      metalness: 0.42,
     });
-    const antennaGeo = new THREE.CylinderGeometry(0.15, 0.3, 14, 4);
+    const antennaGeo = new THREE.CylinderGeometry(0.15, 0.3, 14, 8);
     const antennaMat = new THREE.MeshStandardMaterial({
       color: 0x06b6d4,
       emissive: 0x06b6d4,
-      emissiveIntensity: 2.2,
+      emissiveIntensity: 2.0,
       roughness: 0.2,
       metalness: 0.5,
-      flatShading: true,
     });
     const towers = new THREE.InstancedMesh(towerGeo, towerMat, towerCount);
     const antennas = new THREE.InstancedMesh(antennaGeo, antennaMat, towerCount);
@@ -1124,7 +1264,7 @@ function addBiomeLowPolyScenery(
       dummy.updateMatrix();
       antennas.setMatrixAt(i, dummy.matrix);
 
-      tint.setHex(0x0f172a).offsetHSL(0, 0, (rand() - 0.5) * 0.08);
+      tint.setHex(0x4b5c78).offsetHSL(0, 0, (rand() - 0.5) * 0.1);
       towers.setColorAt(i, tint);
     }
     towers.computeBoundingSphere();
@@ -1133,10 +1273,25 @@ function addBiomeLowPolyScenery(
     disposables.push(towerGeo, towerMat, antennaGeo, antennaMat);
   } else if (map.id === 'oasis-temple') {
     const count = 28;
-    const trunkGeo = new THREE.CylinderGeometry(0.24, 0.44, 7.0, 5);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9, flatShading: true });
-    const canopyGeo = new THREE.ConeGeometry(2.6, 2.2, 6);
-    const canopyMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.75, flatShading: true });
+    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.42, 7.0, 10);
+    const trunkMat = new THREE.MeshStandardMaterial({
+      map: surfaces.barkDiff,
+      normalMap: surfaces.barkNor,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      color: 0x927254,
+      roughness: 0.92,
+    });
+    const canopyGeo = createBotanicalClusterGeo(4.4, 2.4);
+    const canopyMat = new THREE.MeshStandardMaterial({
+      map: surfaces.foliageCardDiff,
+      normalMap: surfaces.foliageCardNor,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: surfaces.foliageCardRough,
+      color: 0xffffff,
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      roughness: 0.72,
+    });
     const palms = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
     const canopies = new THREE.InstancedMesh(canopyGeo, canopyMat, count);
     const tint = new THREE.Color();
@@ -1150,13 +1305,13 @@ function addBiomeLowPolyScenery(
       dummy.updateMatrix();
       palms.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(Math.cos(angle) * dist, 7.0 * s, Math.sin(angle) * dist);
-      dummy.rotation.set(0, rand() * Math.PI, 0);
-      dummy.scale.set(s * 1.3, s * 0.95, s * 1.3);
+      dummy.position.set(Math.cos(angle) * dist, 6.8 * s, Math.sin(angle) * dist);
+      dummy.rotation.set((rand() - 0.5) * 0.15, rand() * Math.PI, (rand() - 0.5) * 0.15);
+      dummy.scale.set(s * 1.18, s * 0.9, s * 1.18);
       dummy.updateMatrix();
       canopies.setMatrixAt(i, dummy.matrix);
 
-      tint.setHex(0x15803d).offsetHSL((rand() - 0.5) * 0.06, 0, (rand() - 0.5) * 0.1);
+      tint.setHex(0x6aa356).offsetHSL((rand() - 0.5) * 0.06, 0, (rand() - 0.5) * 0.1);
       canopies.setColorAt(i, tint);
     }
     palms.computeBoundingSphere();
@@ -1164,14 +1319,23 @@ function addBiomeLowPolyScenery(
     root.add(palms, canopies);
     disposables.push(trunkGeo, trunkMat, canopyGeo, canopyMat);
   } else if (map.id === 'cyber-harbor') {
-    // Deep harbor water ring + off-pier stacked shipping containers & gantry crane booms
-    const waterGeo = new THREE.RingGeometry(map.halfExtent + 2.5, map.halfExtent + 45, 24);
+    // Deep rippled harbor water + industrial corrugated gantry cranes
+    const waterGeo = new THREE.RingGeometry(map.halfExtent + 2.5, map.halfExtent + 95, 48);
     waterGeo.rotateX(-Math.PI / 2);
+    const wUv = waterGeo.attributes.uv;
+    if (wUv) {
+      for (let i = 0; i < wUv.count; i++) {
+        wUv.setXY(i, wUv.getX(i) * 14.0, wUv.getY(i) * 14.0);
+      }
+      wUv.needsUpdate = true;
+    }
     const waterMat = new THREE.MeshStandardMaterial({
-      color: 0x0284c7,
-      roughness: 0.14,
-      metalness: 0.62,
-      flatShading: true,
+      color: 0x0b3142,
+      normalMap: surfaces.waterNor,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughness: 0.08,
+      metalness: 0.48,
+      envMapIntensity: 1.4,
     });
     const water = new THREE.Mesh(waterGeo, waterMat);
     water.position.y = -0.55;
@@ -1182,10 +1346,13 @@ function addBiomeLowPolyScenery(
     const legGeo = createBeveledBoxGeometry(1.4, 22, 1.4, 0.12, 3);
     const beamGeo = createBeveledBoxGeometry(14, 1.8, 2.2, 0.14, 3);
     const craneMat = new THREE.MeshStandardMaterial({
-      color: 0xea580c,
-      roughness: 0.45,
-      metalness: 0.55,
-      flatShading: true,
+      map: surfaces.corrugatedSteelDiff,
+      normalMap: surfaces.corrugatedNor,
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      roughnessMap: surfaces.corrugatedRough,
+      color: 0xd96628,
+      roughness: 0.62,
+      metalness: 0.48,
     });
     const craneLegs = new THREE.InstancedMesh(legGeo, craneMat, craneCount);
     const craneBeams = new THREE.InstancedMesh(beamGeo, craneMat, craneCount);
@@ -1207,7 +1374,7 @@ function addBiomeLowPolyScenery(
     root.add(craneLegs, craneBeams);
     disposables.push(legGeo, beamGeo, craneMat);
   } else if (map.id === 'zen-pagoda') {
-    // Autumn Maple & Sakura trees + Crimson Torii Perimeter Pillars
+    // Autumn Maple & Sakura trees + Crimson Lacquered Torii Perimeter Pillars
     const treeCount = 32;
     const trunkGeo = new THREE.CylinderGeometry(0.24, 0.42, 3.0, 10);
     const trunkMat = new THREE.MeshStandardMaterial({
@@ -1266,9 +1433,15 @@ function addBiomeLowPolyScenery(
     const toriiPostGeo = createBeveledBoxGeometry(0.55, 6.2, 0.55, 0.08, 2);
     const toriiBeamGeo = createBeveledBoxGeometry(6.8, 0.65, 0.75, 0.1, 2);
     const toriiMat = new THREE.MeshStandardMaterial({
-      color: 0xdc2626,
-      roughness: 0.45,
-      metalness: 0.25,
+      map: surfaces.woodPlankDiff,
+      normalMap: surfaces.woodPlankNor ?? surfaces.naturalRockNor,
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      roughnessMap: surfaces.woodPlankRough ?? null,
+      bumpMap: surfaces.woodPlankNor ? null : surfaces.woodPlankBump,
+      bumpScale: 0.03,
+      color: liftPolyHavenTint(0xdc2626, 0.28),
+      roughness: 0.56,
+      metalness: 0.14,
     });
     const posts = new THREE.InstancedMesh(toriiPostGeo, toriiMat, 8);
     const beams = new THREE.InstancedMesh(toriiBeamGeo, toriiMat, 4);
@@ -1304,7 +1477,13 @@ function addBiomeLowPolyScenery(
     // Glowing stone lanterns along perimeter edges
     const lanternCount = 8;
     const lanternStandGeo = new THREE.CylinderGeometry(0.24, 0.34, 1.45, 10);
-    const lanternStandMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
+    const lanternStandMat = new THREE.MeshStandardMaterial({
+      map: surfaces.naturalRockDiff,
+      normalMap: surfaces.naturalRockNor,
+      roughnessMap: surfaces.naturalRockRough,
+      color: 0x76828e,
+      roughness: 0.88,
+    });
     const lanternGlowGeo = new THREE.BoxGeometry(0.42, 0.42, 0.42);
     const lanternGlowMat = new THREE.MeshStandardMaterial({
       color: 0xfde68a,
@@ -1338,17 +1517,17 @@ function addBiomeLowPolyScenery(
   } else if (map.id === 'pleasant-suburbs') {
     addSuburbanTreesBackdrop(map, root, renderer, disposables);
   } else if (map.id === 'dusty-highway') {
-    addDesertHighwayBackdrop(map, root, disposables);
+    addDesertHighwayBackdrop(map, root, renderer, disposables);
   } else {
     const count = 26;
-    const shardGeo = new THREE.OctahedronGeometry(1.4, 0);
+    const shardGeo = new THREE.DodecahedronGeometry(1.4, 1);
     const shardMat = new THREE.MeshStandardMaterial({
+      map: surfaces.naturalRockDiff,
+      normalMap: surfaces.naturalRockNor,
+      roughnessMap: surfaces.naturalRockRough,
       color: accentColor,
-      emissive: accentColor,
-      emissiveIntensity: 0.55,
-      roughness: 0.35,
-      metalness: 0.4,
-      flatShading: true,
+      roughness: 0.65,
+      metalness: 0.2,
     });
     const shards = new THREE.InstancedMesh(shardGeo, shardMat, count);
     for (let i = 0; i < count; i++) {
@@ -1382,94 +1561,52 @@ export function buildArenaMapScene(
   const radarDishes: THREE.Object3D[] = [];
   let relicGroup: THREE.Object3D | null = null;
 
-  scene.background = new THREE.Color(map.fogColor);
+  const hdriTex = getBiomeHdriTexture(map.id);
+  const skyPreset = getSkyDomePresetForMap(map.id);
+  const skyDomeTex = getBiomeSkyDomeTexture(renderer, map.id);
+  if (hdriTex) {
+    scene.background = hdriTex;
+    scene.backgroundIntensity = skyPreset === 'twilight' ? 0.92 : 1.04;
+    scene.backgroundBlurriness = 0.0;
+  } else {
+    scene.background = new THREE.Color(map.fogColor);
+  }
   scene.fog = new THREE.FogExp2(map.fogColor, map.fogDensity);
   const surfaces = getRealSurfaceTextures(renderer);
-  const isStormBiome = map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard';
 
-  // Pillar 4: Atmospheric Sky dome matched to horizon FogExp2 (glare-free)
+  // Retain Sky instance off-screen for BuiltArenaScene compatibility, use HDRI background when preloaded
   const { sky: skyMesh, sunDir } = createConfiguredSky(map.id, false);
-  skyMesh.visible = !isStormBiome;
+  skyMesh.visible = false;
   root.add(skyMesh);
   disposables.push(skyMesh.geometry, skyMesh.material);
 
-  if (isStormBiome) {
-    const stormDomeGeo = new THREE.SphereGeometry(195, 32, 24);
-    const stormDomeMat = new THREE.MeshBasicMaterial({
-      map: surfaces.stormSkyTex,
-      side: THREE.BackSide,
-      fog: false,
-      depthWrite: false,
-    });
-    const stormDome = new THREE.Mesh(stormDomeGeo, stormDomeMat);
-    stormDome.rotation.y = -Math.PI * 0.42;
-    root.add(stormDome);
-    disposables.push(stormDomeGeo, stormDomeMat);
-  }
+  const skyDomeGeo = new THREE.SphereGeometry(195, 36, 24);
+  const skyDomeMat = new THREE.MeshBasicMaterial({
+    map: skyDomeTex,
+    side: THREE.BackSide,
+    fog: false,
+    depthWrite: false,
+  });
+  const skyDome = new THREE.Mesh(skyDomeGeo, skyDomeMat);
+  skyDome.visible = !hdriTex;
+  skyDome.rotation.y = -Math.PI * 0.42;
+  root.add(skyDome);
+  disposables.push(skyDomeGeo, skyDomeMat);
 
   const sunPosition = sunDir.clone().multiplyScalar(84);
 
-  // Moody Overcast & Golden-Hour Backlit Storm Clouds (InstancedMesh with per-puff shading)
-  const clusterCount = 16;
-  const puffsPerCluster = 5;
-  const cloudCount = clusterCount * puffsPerCluster;
-  const cloudGeo = new THREE.SphereGeometry(1, 10, 8);
-  const cloudMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    emissive: 0x3b3834,
-    emissiveIntensity: 0.14,
-    roughness: 0.96,
-    metalness: 0.0,
-    transparent: true,
-    opacity: 0.72,
-    depthWrite: false,
-  });
-  const cloudInst = new THREE.InstancedMesh(cloudGeo, cloudMat, cloudCount);
-  const cloudDummy = new THREE.Object3D();
-  const cloudColor = new THREE.Color();
-  const cloudRand = seededRand(503);
-  for (let c = 0; c < clusterCount; c++) {
-    const clusterAngle = (c / clusterCount) * Math.PI * 2 + (cloudRand() - 0.5) * 0.22;
-    const clusterDist = 88 + (c % 4) * 28;
-    const cx = Math.cos(clusterAngle) * clusterDist;
-    const cz = Math.sin(clusterAngle) * clusterDist;
-    const cy = 54 + cloudRand() * 18;
-    const baseRot = cloudRand() * Math.PI;
-    for (let p = 0; p < puffsPerCluster; p++) {
-      const idx = c * puffsPerCluster + p;
-      const ox = (p - 2) * 4.6 + (cloudRand() - 0.5) * 2.4;
-      const oz = (cloudRand() - 0.5) * 4.2;
-      const isUpper = p === 1 || p === 2;
-      const oy = isUpper ? 1.15 : -0.6;
-      cloudDummy.position.set(
-        cx + ox * Math.cos(baseRot) - oz * Math.sin(baseRot),
-        cy + oy,
-        cz + ox * Math.sin(baseRot) + oz * Math.cos(baseRot),
-      );
-      const sx = 6.2 + cloudRand() * 5.2;
-      const sy = 2.1 + cloudRand() * 1.5;
-      cloudDummy.scale.set(sx, sy, sx * (0.72 + cloudRand() * 0.3));
-      cloudDummy.rotation.set(0, baseRot, 0);
-      cloudDummy.updateMatrix();
-      cloudInst.setMatrixAt(idx, cloudDummy.matrix);
-      if (isStormBiome) {
-        cloudColor.setHex(isUpper ? 0xcab79a : p % 2 === 0 ? 0x3e454e : 0x76726b);
-      } else {
-        cloudColor.setHex(isUpper ? 0xf8fafc : 0xcbd5e1);
-      }
-      cloudInst.setColorAt(idx, cloudColor);
-    }
-  }
-  cloudInst.visible = !isStormBiome;
-  cloudInst.computeBoundingSphere();
-  root.add(cloudInst);
+  // Empty hidden cloudLayer handle for BuiltArenaScene compatibility (clouds live seamlessly inside the volumetric sky dome)
+  const cloudGeo = new THREE.SphereGeometry(0.1, 4, 4);
+  const cloudMat = new THREE.MeshBasicMaterial({ visible: false });
+  const cloudInst = new THREE.Mesh(cloudGeo, cloudMat);
+  cloudInst.visible = false;
   disposables.push(cloudGeo, cloudMat);
 
   // Pillar 3: Balanced 3-Point Lighting with tightened Shadow Camera Bounds (2048x2048)
-  const hemi = new THREE.HemisphereLight(map.hemiSkyColor, map.hemiGroundColor, 0.4);
+  const hemi = new THREE.HemisphereLight(map.hemiSkyColor, map.hemiGroundColor, skyPreset === 'twilight' ? 0.34 : 0.38);
   root.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight(map.sunColor, Math.min(1.88, map.sunIntensity * 0.65));
+  const keyLight = new THREE.DirectionalLight(map.sunColor, Math.min(2.15, map.sunIntensity * 0.74));
   keyLight.position.copy(sunPosition);
   keyLight.castShadow = !isSoftwareGl;
   keyLight.shadow.mapSize.width = 2048;
@@ -1486,7 +1623,7 @@ export function buildArenaMapScene(
   keyLight.shadow.radius = 2.1;
   root.add(keyLight);
 
-  const rimLight = new THREE.DirectionalLight(map.hemiSkyColor, 0.42);
+  const rimLight = new THREE.DirectionalLight(map.hemiSkyColor, 0.46);
   rimLight.position.set(-sunPosition.x * 0.8, 28, -sunPosition.z * 0.8);
   root.add(rimLight);
 
@@ -1514,41 +1651,45 @@ export function buildArenaMapScene(
     floorMat = new THREE.MeshStandardMaterial({
       map: surfaces.wetConcreteDiff,
       normalMap: surfaces.wetConcreteNor,
-      normalScale: new THREE.Vector2(0.42, 0.42),
+      normalScale: new THREE.Vector2(0.75, 0.75),
       roughnessMap: surfaces.wetConcreteRough,
-      color: 0xbec5ce,
-      roughness: 0.96,
-      metalness: 0.12,
-    });
-  } else if ((map.id === 'neon-rooftop' || map.id === 'cyber-harbor') && metalPbr) {
-    floorMat = new THREE.MeshStandardMaterial({
-      map: metalPbr.diff,
-      normalMap: metalPbr.nor,
-      normalScale: new THREE.Vector2(0.95, 0.95),
-      roughnessMap: metalPbr.rough,
-      color: map.id === 'neon-rooftop' ? 0x3b4759 : 0x5c6b7e,
-      roughness: 0.76,
-      metalness: 0.24,
-    });
-  } else if ((map.id === 'helios-outpost' || map.id === 'oasis-temple' || map.id === 'dusty-highway') && canyonPbr) {
-    floorMat = new THREE.MeshStandardMaterial({
-      map: canyonPbr.diff,
-      normalMap: canyonPbr.nor,
-      normalScale: new THREE.Vector2(1.05, 1.05),
-      roughnessMap: canyonPbr.rough,
-      color: map.id === 'oasis-temple' ? 0xc29361 : map.id === 'dusty-highway' ? 0xba7c4c : 0xb07c56,
+      color: liftPolyHavenTint(0x646e78, 0.44),
       roughness: 0.92,
+      metalness: 0.14,
+    });
+  } else if ((map.id === 'neon-rooftop' || map.id === 'cyber-harbor') && (surfaces.ph.metalPlate || metalPbr)) {
+    const mp = surfaces.ph.metalPlate;
+    floorMat = new THREE.MeshStandardMaterial({
+      map: mp?.diff ?? metalPbr!.diff,
+      normalMap: mp?.nor ?? metalPbr!.nor,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: mp?.rough ?? metalPbr!.rough,
+      color: liftPolyHavenTint(map.id === 'neon-rooftop' ? 0x3b4d63 : 0x5c7288, 0.36),
+      roughness: 0.68,
+      metalness: 0.34,
+    });
+  } else if ((map.id === 'helios-outpost' || map.id === 'oasis-temple' || map.id === 'dusty-highway') && (surfaces.sandDiff || canyonPbr)) {
+    floorMat = new THREE.MeshStandardMaterial({
+      map: surfaces.sandDiff ?? canyonPbr!.diff,
+      normalMap: surfaces.sandNor ?? canyonPbr!.nor,
+      normalScale: new THREE.Vector2(1.05, 1.05),
+      roughnessMap: surfaces.sandRough ?? canyonPbr!.rough,
+      color: liftPolyHavenTint(
+        map.id === 'oasis-temple' ? 0xe0b47a : map.id === 'dusty-highway' ? 0xd0925c : 0xc48b5c,
+        0.34,
+      ),
+      roughness: 0.9,
       metalness: 0.03,
     });
-  } else if (map.id === 'borealis-citadel' && icePbr) {
+  } else if (map.id === 'borealis-citadel' && (surfaces.snowDiff || icePbr)) {
     floorMat = new THREE.MeshStandardMaterial({
-      map: icePbr.diff,
-      normalMap: icePbr.nor,
-      normalScale: new THREE.Vector2(0.9, 0.9),
-      roughnessMap: icePbr.rough,
-      color: 0x7b98b8,
-      roughness: 0.62,
-      metalness: 0.12,
+      map: surfaces.snowDiff ?? icePbr!.diff,
+      normalMap: surfaces.snowNor ?? icePbr!.nor,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: surfaces.snowRough ?? icePbr!.rough,
+      color: liftPolyHavenTint(0xcbe2f6, 0.45),
+      roughness: 0.56,
+      metalness: 0.1,
     });
   } else if (map.id === 'estate-garden' || map.id === 'pleasant-suburbs') {
     const grassTex = surfaces.grassDiff ?? createStylizedBiomeFloorColor(map, renderer);
@@ -1556,37 +1697,43 @@ export function buildArenaMapScene(
     floorMat = new THREE.MeshStandardMaterial({
       map: grassTex,
       normalMap: surfaces.grassNor,
-      normalScale: new THREE.Vector2(0.65, 0.65),
+      normalScale: new THREE.Vector2(0.85, 0.85),
       roughnessMap: surfaces.grassRough,
-      color: surfaces.grassDiff ? 0xdde6d4 : 0xe2e8f0,
-      roughness: 0.92,
+      color: surfaces.grassDiff ? liftPolyHavenTint(0x78a852, 0.38) : 0xe2e8f0,
+      roughness: 0.9,
       metalness: 0.02,
     });
   } else if (map.id === 'tilted-boulevard') {
     floorMat = new THREE.MeshStandardMaterial({
       map: surfaces.wetConcreteDiff,
       normalMap: surfaces.wetConcreteNor,
-      normalScale: new THREE.Vector2(0.36, 0.36),
+      normalScale: new THREE.Vector2(0.7, 0.7),
       roughnessMap: surfaces.wetConcreteRough,
-      color: 0xc2c8d0,
-      roughness: 0.95,
+      color: liftPolyHavenTint(0x88929e, 0.45),
+      roughness: 0.92,
       metalness: 0.12,
     });
   } else if (map.id === 'safehouse-manor') {
     floorMat = new THREE.MeshStandardMaterial({
       map: surfaces.woodPlankDiff,
-      bumpMap: surfaces.woodPlankBump,
-      bumpScale: 0.04,
-      color: 0xeadcd0,
-      roughness: 0.78,
+      normalMap: surfaces.woodPlankNor ?? surfaces.naturalRockNor,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: surfaces.woodPlankRough ?? null,
+      bumpMap: surfaces.woodPlankNor ? null : surfaces.woodPlankBump,
+      bumpScale: 0.045,
+      color: liftPolyHavenTint(0xc4956a, 0.4),
+      roughness: 0.76,
       metalness: 0.05,
     });
   } else if (map.id === 'zen-pagoda') {
     floorMat = new THREE.MeshStandardMaterial({
       map: surfaces.zenStoneDiff,
+      normalMap: surfaces.naturalRockNor,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: surfaces.naturalRockRough,
       bumpMap: surfaces.zenStoneBump,
-      bumpScale: 0.04,
-      color: 0xe2e8f0,
+      bumpScale: 0.045,
+      color: liftPolyHavenTint(0xa8b2bc, 0.44),
       roughness: 0.84,
       metalness: 0.06,
     });
@@ -1595,9 +1742,9 @@ export function buildArenaMapScene(
     const reliefPbr = canyonPbr ?? foundryPbr;
     floorMat = new THREE.MeshStandardMaterial({
       map: customFloorColorTex,
-      normalMap: reliefPbr?.nor ?? null,
-      normalScale: new THREE.Vector2(0.55, 0.55),
-      roughnessMap: reliefPbr?.rough ?? null,
+      normalMap: reliefPbr?.nor ?? surfaces.weatheredConcreteNor,
+      normalScale: new THREE.Vector2(0.6, 0.6),
+      roughnessMap: reliefPbr?.rough ?? surfaces.weatheredConcreteRough,
       color: 0xe2e8f0,
       roughness: 0.84,
       metalness: 0.05,
@@ -1616,27 +1763,44 @@ export function buildArenaMapScene(
   // Road network, zebra crosswalks & raised sidewalks for street/suburban/highway maps
   buildRoadNetworkAndSidewalks(map, root, renderer, disposables, collidableMeshes, raycastColliders);
 
-  // Outer sculpted rolling basin terrain with tiled real-world biome textures
+  // Outer sculpted rolling basin terrain with tiled real-world Poly Haven biome PBR textures on ALL 12 maps
   const outerTerrainGeo = createLowPolyOuterTerrain(map);
   const isGreenOuter = map.id === 'pleasant-suburbs' || map.id === 'estate-garden';
   const isDesertOuter = map.id === 'dusty-highway' || map.id === 'helios-outpost' || map.id === 'oasis-temple';
+  const isIceOuter = map.id === 'borealis-citadel';
+  const outerDiff = isGreenOuter
+    ? surfaces.grassDiff ?? surfaces.foliageLeafDiff
+    : isDesertOuter
+      ? surfaces.sandDiff ?? canyonPbr?.diff ?? surfaces.naturalRockDiff
+      : isIceOuter
+        ? surfaces.snowDiff ?? icePbr?.diff ?? surfaces.naturalRockDiff
+        : map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard' || map.id === 'neon-rooftop'
+          ? surfaces.weatheredConcreteDiff
+          : surfaces.naturalRockDiff;
+  const outerNor = isGreenOuter
+    ? surfaces.grassNor
+    : isDesertOuter
+      ? surfaces.sandNor ?? canyonPbr?.nor ?? surfaces.naturalRockNor
+      : isIceOuter
+        ? surfaces.snowNor ?? icePbr?.nor ?? surfaces.naturalRockNor
+        : map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard' || map.id === 'neon-rooftop'
+          ? surfaces.weatheredConcreteNor
+          : surfaces.naturalRockNor;
+  const outerRough = isGreenOuter
+    ? surfaces.grassRough
+    : isDesertOuter
+      ? surfaces.sandRough ?? canyonPbr?.rough ?? surfaces.naturalRockRough
+      : isIceOuter
+        ? surfaces.snowRough ?? icePbr?.rough ?? surfaces.naturalRockRough
+        : map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard' || map.id === 'neon-rooftop'
+          ? surfaces.weatheredConcreteRough
+          : surfaces.naturalRockRough;
+
   const outerTerrainMat = new THREE.MeshStandardMaterial({
-    map: isGreenOuter
-      ? surfaces.grassDiff ?? null
-      : isDesertOuter
-        ? canyonPbr?.diff ?? null
-        : map.id === 'tilted-boulevard'
-          ? surfaces.concreteDiff ?? null
-          : null,
-    normalMap: isGreenOuter
-      ? surfaces.grassNor
-      : isDesertOuter
-        ? canyonPbr?.nor ?? null
-        : map.id === 'tilted-boulevard'
-          ? surfaces.concreteNor
-          : null,
-    normalScale: new THREE.Vector2(0.65, 0.65),
-    roughnessMap: isGreenOuter ? surfaces.grassRough : map.id === 'tilted-boulevard' ? surfaces.concreteRough : null,
+    map: outerDiff,
+    normalMap: outerNor,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: outerRough,
     vertexColors: true,
     roughness: 0.92,
     metalness: 0.04,
@@ -1653,7 +1817,7 @@ export function buildArenaMapScene(
     const courtRingMat = new THREE.MeshBasicMaterial({
       color: map.accentColor,
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.42,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -1678,62 +1842,78 @@ export function buildArenaMapScene(
 
   // Shared PBR architectural materials (Pillar 1 + Pillar 2 crisp rim highlights)
   const structurePbr =
-    map.id === 'helios-outpost' ||
-    map.id === 'oasis-temple' ||
-    map.id === 'estate-garden' ||
-    map.id === 'safehouse-manor' ||
-    map.id === 'zen-pagoda' ||
-    map.id === 'tilted-boulevard' ||
-    map.id === 'pleasant-suburbs' ||
-    map.id === 'dusty-highway'
-      ? canyonPbr
+    map.id === 'helios-outpost' || map.id === 'oasis-temple' || map.id === 'dusty-highway'
+      ? {
+          diff: surfaces.sandDiff ?? canyonPbr?.diff ?? surfaces.naturalRockDiff,
+          nor: surfaces.sandNor ?? canyonPbr?.nor ?? surfaces.naturalRockNor,
+          rough: surfaces.sandRough ?? canyonPbr?.rough ?? surfaces.naturalRockRough,
+        }
       : map.id === 'borealis-citadel'
-        ? icePbr
-        : map.id === 'obsidian-foundry'
-          ? { diff: surfaces.concreteDiff ?? surfaces.wetConcreteDiff, nor: surfaces.concreteNor, rough: surfaces.concreteRough }
-          : metalPbr ?? foundryPbr;
+        ? {
+            diff: surfaces.snowDiff ?? icePbr?.diff ?? surfaces.naturalRockDiff,
+            nor: surfaces.snowNor ?? icePbr?.nor ?? surfaces.naturalRockNor,
+            rough: surfaces.snowRough ?? icePbr?.rough ?? surfaces.naturalRockRough,
+          }
+        : map.id === 'cyber-harbor' || map.id === 'neon-rooftop'
+          ? {
+              diff: surfaces.metalPlateDiff,
+              nor: surfaces.metalPlateNor,
+              rough: surfaces.metalPlateRough,
+            }
+          : {
+              diff: surfaces.weatheredConcreteDiff,
+              nor: surfaces.weatheredConcreteNor,
+              rough: surfaces.weatheredConcreteRough,
+            };
 
   const steelMat = new THREE.MeshStandardMaterial({
-    color: map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard' ? 0x3b424b : 0x475569,
-    normalMap: map.id === 'obsidian-foundry' ? surfaces.corrugatedNor : metalPbr?.nor ?? null,
-    normalScale: new THREE.Vector2(0.45, 0.45),
-    roughnessMap: map.id === 'obsidian-foundry' ? surfaces.corrugatedRough : metalPbr?.rough ?? null,
-    roughness: map.id === 'obsidian-foundry' ? 0.68 : 0.44,
-    metalness: map.id === 'obsidian-foundry' ? 0.44 : 0.62,
+    map: surfaces.metalPlateDiff,
+    color: liftPolyHavenTint(
+      map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard' ? 0x5c6674 : 0x6e8096,
+      0.42,
+    ),
+    normalMap: surfaces.metalPlateNor,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughnessMap: surfaces.metalPlateRough,
+    roughness: 0.52,
+    metalness: 0.54,
   });
   const darkMat = new THREE.MeshStandardMaterial({
-    color: 0x161b24,
-    normalMap: metalPbr?.nor ?? null,
-    normalScale: new THREE.Vector2(0.45, 0.45),
-    roughness: 0.72,
+    map: surfaces.weatheredConcreteDiff,
+    color: liftPolyHavenTint(0x363e4a, 0.36),
+    normalMap: surfaces.weatheredConcreteNor,
+    normalScale: new THREE.Vector2(0.6, 0.6),
+    roughnessMap: surfaces.weatheredConcreteRough,
+    roughness: 0.76,
     metalness: 0.24,
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: map.accentColor,
     emissive: map.accentColor,
-    emissiveIntensity: 0.85,
-    roughness: 0.24,
-    metalness: 0.45,
+    emissiveIntensity: 0.72,
+    roughness: 0.28,
+    metalness: 0.42,
   });
   const containerColor =
     map.id === 'helios-outpost'
-      ? '#a86135'
+      ? '#d48653'
       : map.id === 'borealis-citadel'
-        ? '#0284c7'
+        ? '#558cbb'
         : map.id === 'oasis-temple'
-          ? '#ca8a04'
+          ? '#d6a44b'
           : map.id === 'zen-pagoda'
-            ? '#b91c1c'
+            ? '#b83737'
             : map.id === 'estate-garden'
-              ? '#166534'
-              : '#475569';
+              ? '#497d56'
+              : '#6a7989';
   const containerMat = new THREE.MeshStandardMaterial({
-    color: containerColor,
-    normalMap: structurePbr?.nor ?? null,
-    normalScale: new THREE.Vector2(0.65, 0.65),
-    roughnessMap: structurePbr?.rough ?? null,
-    roughness: 0.76,
-    metalness: 0.2,
+    map: surfaces.metalPlateDiff,
+    color: liftPolyHavenTint(containerColor, 0.42),
+    normalMap: surfaces.corrugatedNor,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughnessMap: surfaces.corrugatedRough,
+    roughness: 0.74,
+    metalness: 0.3,
   });
   disposables.push(steelMat, darkMat, trimMat, containerMat);
 
@@ -1811,28 +1991,31 @@ export function buildArenaMapScene(
     }
   }
 
-  // Scattered angular concrete rubble & gravel chunks across combat yards for close-range ground realism
+  // Grounded embedded shattered concrete & rock debris across combat yards
   if (map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard') {
-    const rubbleCount = 140;
+    const rubbleCount = 120;
     const rubbleGeo = new THREE.DodecahedronGeometry(0.11, 0);
     const rubbleMat = new THREE.MeshStandardMaterial({
+      map: surfaces.naturalRockDiff,
+      normalMap: surfaces.naturalRockNor,
+      normalScale: new THREE.Vector2(1.0, 1.0),
       color: 0xffffff,
-      roughness: 0.9,
-      metalness: 0.06,
+      roughness: 0.92,
+      metalness: 0.04,
     });
     const rubbleInst = new THREE.InstancedMesh(rubbleGeo, rubbleMat, rubbleCount);
     rubbleInst.receiveShadow = true;
     const rRand = seededRand(817);
     const rDummy = new THREE.Object3D();
     const rCol = new THREE.Color();
-    const rPal = [0x3b4046, 0x525860, 0x625a50, 0x2b3036, 0x706c64];
+    const rPal = [0x3b4046, 0x4b5158, 0x585248, 0x2e3338, 0x625f58];
     for (let i = 0; i < rubbleCount; i++) {
       const rx = (rRand() * 2 - 1) * (map.halfExtent - 2.5);
       const rz = (rRand() * 2 - 1) * (map.halfExtent - 2.5);
-      const sXZ = 0.65 + rRand() * 1.4;
-      const sY = 0.35 + rRand() * 0.45;
-      rDummy.position.set(rx, 0.04 * sY, rz);
-      rDummy.rotation.set(rRand() * Math.PI, rRand() * Math.PI, rRand() * Math.PI);
+      const sXZ = 0.7 + rRand() * 1.45;
+      const sY = 0.16 + rRand() * 0.22;
+      rDummy.position.set(rx, 0.012, rz);
+      rDummy.rotation.set(rRand() * 0.35, rRand() * Math.PI, rRand() * 0.35);
       rDummy.scale.set(sXZ, sY, sXZ * (0.7 + rRand() * 0.5));
       rDummy.updateMatrix();
       rubbleInst.setMatrixAt(i, rDummy.matrix);
@@ -1844,23 +2027,27 @@ export function buildArenaMapScene(
     disposables.push(rubbleGeo, rubbleMat);
   }
 
-  // Faceted Low-Poly Perimeter Cliffs & Mountain Silhouettes
+  // Stratified Low-Poly Perimeter Cliffs & Mountain Silhouettes with Natural Rock PBR
   const cliffColors: Record<MapId, number> = {
-    'tilted-boulevard': 0x475569,
-    'pleasant-suburbs': 0x2e5a36,
-    'dusty-highway': 0xa35832,
-    'obsidian-foundry': 0x2c3340,
-    'helios-outpost': 0xa35832,
-    'borealis-citadel': 0x52657d,
-    'estate-garden': 0x2e5a36,
-    'safehouse-manor': 0x3d352e,
-    'neon-rooftop': 0x0f172a,
-    'oasis-temple': 0xc27834,
-    'cyber-harbor': 0x1e3a5f,
-    'zen-pagoda': 0x573b30,
+    'tilted-boulevard': 0x566475,
+    'pleasant-suburbs': 0x436e42,
+    'dusty-highway': 0xb5693c,
+    'obsidian-foundry': 0x38404d,
+    'helios-outpost': 0xb5693c,
+    'borealis-citadel': 0x647a94,
+    'estate-garden': 0x436e42,
+    'safehouse-manor': 0x544a40,
+    'neon-rooftop': 0x263244,
+    'oasis-temple': 0xc88442,
+    'cyber-harbor': 0x3b5268,
+    'zen-pagoda': 0x694e40,
   };
-  const cliffColor = cliffColors[map.id] ?? 0x2c3340;
+  const cliffColor = cliffColors[map.id] ?? 0x38404d;
   const cliffMat = new THREE.MeshStandardMaterial({
+    map: surfaces.naturalRockDiff,
+    normalMap: surfaces.naturalRockNor,
+    normalScale: new THREE.Vector2(1.3, 1.3),
+    roughnessMap: surfaces.naturalRockRough,
     color: cliffColor,
     roughness: 0.94,
     metalness: 0.04,
@@ -1904,13 +2091,13 @@ export function buildArenaMapScene(
 
   // Pillar 2 + Pillar 1: Structural Map Boxes with RoundedBoxGeometry + World-Scaled PBR
   const defaultBoxMat = new THREE.MeshStandardMaterial({
-    map: structurePbr?.diff ?? null,
-    normalMap: structurePbr?.nor ?? null,
-    normalScale: new THREE.Vector2(map.id === 'obsidian-foundry' ? 0.5 : 0.75, map.id === 'obsidian-foundry' ? 0.5 : 0.75),
-    roughnessMap: structurePbr?.rough ?? null,
-    color: map.id === 'obsidian-foundry' ? 0x767d85 : structurePbr?.diff ? 0x7c8799 : map.structureTint,
-    roughness: map.id === 'obsidian-foundry' ? 0.88 : 0.78,
-    metalness: map.id === 'obsidian-foundry' ? 0.08 : 0.22,
+    map: structurePbr.diff,
+    normalMap: structurePbr.nor,
+    normalScale: new THREE.Vector2(map.id === 'obsidian-foundry' ? 0.8 : 0.9, map.id === 'obsidian-foundry' ? 0.8 : 0.9),
+    roughnessMap: structurePbr.rough,
+    color: liftPolyHavenTint(map.id === 'obsidian-foundry' ? 0x6f767e : map.structureTint, 0.44),
+    roughness: map.id === 'obsidian-foundry' ? 0.84 : 0.78,
+    metalness: map.id === 'obsidian-foundry' ? 0.14 : 0.2,
   });
   disposables.push(defaultBoxMat);
 
@@ -1919,36 +2106,35 @@ export function buildArenaMapScene(
     const useColorMap = !b.color && Boolean(structurePbr?.diff);
     let mat: THREE.MeshStandardMaterial = defaultBoxMat;
     if (b.facade === 'brick') {
-      const tintCol = new THREE.Color(b.color ?? '#8b3a2b').lerp(new THREE.Color(0xf8fafc), 0.56);
       mat = new THREE.MeshStandardMaterial({
         map: surfaces.brickDiff ?? null,
         normalMap: surfaces.brickNor,
-        normalScale: new THREE.Vector2(0.95, 0.95),
+        normalScale: new THREE.Vector2(1.0, 1.0),
         roughnessMap: surfaces.brickRough,
-        color: surfaces.brickDiff ? tintCol : new THREE.Color(b.color ?? '#8b3a2b').multiplyScalar(0.84),
-        roughness: 0.88,
+        color: surfaces.brickDiff ? liftPolyHavenTint(b.color ?? '#9d4332', 0.48) : new THREE.Color(b.color ?? '#8b3a2b').multiplyScalar(0.84),
+        roughness: 0.86,
         metalness: 0.06,
       });
       disposables.push(mat);
     } else if (b.facade === 'suburban') {
-      const sidingTint = new THREE.Color(b.color ?? '#e2e8f0').lerp(new THREE.Color(0xf8fafc), 0.42);
+      const sidingTint = liftPolyHavenTint(b.color ?? '#e2e8f0', 0.48);
       mat = new THREE.MeshStandardMaterial({
         map: surfaces.sidingDiff ?? surfaces.clapboardDiff,
         normalMap: surfaces.sidingNor,
-        normalScale: new THREE.Vector2(0.75, 0.75),
+        normalScale: new THREE.Vector2(0.8, 0.8),
         roughnessMap: surfaces.sidingRough,
         color: surfaces.sidingDiff ? sidingTint : new THREE.Color(b.color ?? '#e2e8f0').multiplyScalar(0.84),
-        roughness: 0.76,
+        roughness: 0.74,
         metalness: 0.05,
       });
       disposables.push(mat);
     } else if (b.facade === 'storefront' || b.facade === 'diner') {
       mat = new THREE.MeshStandardMaterial({
-        map: surfaces.stuccoDiff,
+        map: surfaces.concreteDiff ?? surfaces.stuccoDiff,
         normalMap: surfaces.concreteNor,
-        normalScale: new THREE.Vector2(0.55, 0.55),
+        normalScale: new THREE.Vector2(0.7, 0.7),
         roughnessMap: surfaces.concreteRough,
-        color: new THREE.Color(b.color ?? '#cbd5e1').multiplyScalar(0.82),
+        color: liftPolyHavenTint(b.color ?? '#cbd5e1', 0.44),
         roughness: 0.78,
         metalness: 0.08,
       });
@@ -1956,45 +2142,111 @@ export function buildArenaMapScene(
     } else if (b.facade === 'industrial') {
       const isOxideWall = b.color === '#783b34' || b.color === '#783a34';
       mat = new THREE.MeshStandardMaterial({
-        map: isOxideWall && b.h < 5.2 ? surfaces.corrugatedRedDiff : surfaces.corrugatedSteelDiff,
-        normalMap: surfaces.corrugatedNor,
+        map: isOxideWall && b.h < 5.2 ? surfaces.rustMetalDiff : surfaces.metalPlateDiff,
+        normalMap: isOxideWall && b.h < 5.2 ? surfaces.rustMetalNor : surfaces.corrugatedNor,
         normalScale: new THREE.Vector2(1.15, 1.15),
-        roughnessMap: surfaces.corrugatedRough,
-        color: 0xc8cfd6,
-        roughness: 0.78,
-        metalness: 0.42,
+        roughnessMap: isOxideWall && b.h < 5.2 ? surfaces.rustMetalRough : surfaces.corrugatedRough,
+        color: liftPolyHavenTint(isOxideWall ? 0xa34c42 : 0x8e9aa8, 0.4),
+        roughness: 0.74,
+        metalness: 0.44,
       });
       disposables.push(mat);
     } else if (b.kind === 'cover' && (map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard')) {
       if (b.id.startsWith('tb-planter')) {
         mat = hazardBarrierMat;
       } else {
-        const cargoDiff =
+        const cargoTint =
           b.color === '#7a3830'
-            ? surfaces.cargoRedDiff
+            ? 0xa94a3d
             : b.color === '#48523d'
-              ? surfaces.cargoOliveDiff
-              : surfaces.cargoSlateDiff;
+              ? 0x627352
+              : 0x5c6d80;
         mat = new THREE.MeshStandardMaterial({
-          map: cargoDiff,
-          normalMap: surfaces.cargoNor,
+          map: surfaces.metalPlateDiff,
+          normalMap: surfaces.corrugatedNor,
           normalScale: new THREE.Vector2(1.15, 1.15),
-          roughnessMap: surfaces.cargoRough,
-          color: 0xffffff,
-          roughness: 0.82,
-          metalness: 0.35,
+          roughnessMap: surfaces.corrugatedRough,
+          color: liftPolyHavenTint(cargoTint, 0.36),
+          roughness: 0.76,
+          metalness: 0.38,
         });
         disposables.push(mat);
       }
     } else if (b.color) {
-      mat = new THREE.MeshStandardMaterial({
-        normalMap: structurePbr?.nor ?? null,
-        normalScale: new THREE.Vector2(0.55, 0.55),
-        roughnessMap: structurePbr?.rough ?? null,
-        color: new THREE.Color(b.color).multiplyScalar(b.facade ? 0.78 : 0.66),
-        roughness: b.kind === 'tower' ? 0.66 : 0.82,
-        metalness: b.kind === 'tower' ? 0.18 : 0.12,
-      });
+      if (b.id.startsWith('hedge-')) {
+        mat = new THREE.MeshStandardMaterial({
+          map: surfaces.grassDiff ?? surfaces.foliageLeafDiff,
+          normalMap: surfaces.grassNor,
+          normalScale: new THREE.Vector2(1.05, 1.05),
+          roughnessMap: surfaces.grassRough,
+          color: liftPolyHavenTint(b.color, 0.42),
+          roughness: 0.9,
+          metalness: 0.02,
+        });
+      } else if (map.id === 'helios-outpost' || map.id === 'oasis-temple' || map.id === 'dusty-highway') {
+        mat = new THREE.MeshStandardMaterial({
+          map: surfaces.sandDiff ?? canyonPbr?.diff ?? surfaces.naturalRockDiff,
+          normalMap: surfaces.sandNor ?? canyonPbr?.nor ?? surfaces.naturalRockNor,
+          normalScale: new THREE.Vector2(0.9, 0.9),
+          roughnessMap: surfaces.sandRough ?? canyonPbr?.rough ?? surfaces.naturalRockRough,
+          color: liftPolyHavenTint(b.color, 0.42),
+          roughness: 0.84,
+          metalness: 0.05,
+        });
+      } else if (map.id === 'borealis-citadel') {
+        mat = new THREE.MeshStandardMaterial({
+          map: surfaces.snowDiff ?? icePbr?.diff ?? surfaces.naturalRockDiff,
+          normalMap: surfaces.snowNor ?? icePbr?.nor ?? surfaces.naturalRockNor,
+          normalScale: new THREE.Vector2(0.9, 0.9),
+          roughnessMap: surfaces.snowRough ?? icePbr?.rough ?? surfaces.naturalRockRough,
+          color: liftPolyHavenTint(b.color, 0.42),
+          roughness: 0.68,
+          metalness: 0.14,
+        });
+      } else if (
+        map.id === 'safehouse-manor' &&
+        (b.color === '#5c3a21' || b.id.includes('wood') || b.id.includes('railing') || b.id.includes('balcony') || b.id.includes('cabin'))
+      ) {
+        mat = new THREE.MeshStandardMaterial({
+          map: surfaces.woodPlankDiff,
+          normalMap: surfaces.woodPlankNor ?? surfaces.naturalRockNor,
+          normalScale: new THREE.Vector2(0.9, 0.9),
+          roughnessMap: surfaces.woodPlankRough ?? null,
+          color: liftPolyHavenTint(b.color, 0.42),
+          roughness: 0.78,
+          metalness: 0.06,
+        });
+      } else if (map.id === 'zen-pagoda' && b.color === '#b91c1c') {
+        mat = new THREE.MeshStandardMaterial({
+          map: surfaces.woodPlankDiff,
+          normalMap: surfaces.woodPlankNor ?? surfaces.naturalRockNor,
+          normalScale: new THREE.Vector2(0.9, 0.9),
+          roughnessMap: surfaces.woodPlankRough ?? null,
+          color: liftPolyHavenTint(0xdc2626, 0.28),
+          roughness: 0.56,
+          metalness: 0.14,
+        });
+      } else if ((map.id === 'cyber-harbor' || map.id === 'neon-rooftop') && b.kind === 'cover') {
+        mat = new THREE.MeshStandardMaterial({
+          map: surfaces.metalPlateDiff,
+          normalMap: surfaces.metalPlateNor,
+          normalScale: new THREE.Vector2(1.0, 1.0),
+          roughnessMap: surfaces.metalPlateRough,
+          color: liftPolyHavenTint(b.color, 0.42),
+          roughness: 0.64,
+          metalness: 0.42,
+        });
+      } else {
+        mat = new THREE.MeshStandardMaterial({
+          map: surfaces.weatheredConcreteDiff,
+          normalMap: surfaces.weatheredConcreteNor,
+          normalScale: new THREE.Vector2(0.8, 0.8),
+          roughnessMap: surfaces.weatheredConcreteRough,
+          color: liftPolyHavenTint(b.color, 0.42),
+          roughness: b.kind === 'tower' ? 0.72 : 0.82,
+          metalness: b.kind === 'tower' ? 0.16 : 0.1,
+        });
+      }
       disposables.push(mat);
     }
 
@@ -2021,6 +2273,7 @@ export function buildArenaMapScene(
       radarDishes,
       disposables,
       batches,
+      surfaces,
       steelMat,
       trimMat,
       containerMat,
@@ -2033,12 +2286,13 @@ export function buildArenaMapScene(
 
   // Ramps with Instanced Non-Slip Tread Cleats & Side Guardrails
   const rampMat = new THREE.MeshStandardMaterial({
-    normalMap: structurePbr?.nor ?? null,
-    normalScale: new THREE.Vector2(0.55, 0.55),
-    roughnessMap: structurePbr?.rough ?? null,
-    color: new THREE.Color(map.structureTint).multiplyScalar(0.66),
-    roughness: 0.78,
-    metalness: 0.16,
+    map: structurePbr.diff,
+    normalMap: structurePbr.nor,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughnessMap: structurePbr.rough,
+    color: new THREE.Color(map.structureTint).lerp(new THREE.Color(0xe2e8f0), 0.08),
+    roughness: 0.8,
+    metalness: 0.14,
   });
   disposables.push(rampMat);
   for (const r of map.ramps) {
@@ -2128,12 +2382,13 @@ export function buildArenaMapScene(
 
   // Pillar 5: Flush all repeated architectural boxes, pavers, stanchions, and AO decals into InstancedMeshes!
   const paverMat = new THREE.MeshStandardMaterial({
-    normalMap: structurePbr?.nor ?? null,
+    map: structurePbr.diff,
+    normalMap: structurePbr.nor,
     normalScale: new THREE.Vector2(0.75, 0.75),
-    roughnessMap: structurePbr?.rough ?? null,
-    color: new THREE.Color(map.structureTint).multiplyScalar(0.58),
+    roughnessMap: structurePbr.rough,
+    color: new THREE.Color(map.structureTint).multiplyScalar(0.76),
     roughness: 0.84,
-    metalness: map.id === 'obsidian-foundry' || map.id === 'neon-rooftop' || map.id === 'cyber-harbor' ? 0.34 : 0.08,
+    metalness: map.id === 'obsidian-foundry' || map.id === 'neon-rooftop' || map.id === 'cyber-harbor' ? 0.3 : 0.08,
   });
   disposables.push(paverMat);
 
@@ -2208,7 +2463,7 @@ export function buildArenaMapScene(
 
   for (const c of map.crates) {
     const kind = c.kind ?? 'crate';
-    const gltfProp = assetRegistry.instantiateDynamicProp(kind, c.size);
+    const gltfProp = assetRegistry.instantiateDynamicProp(kind, c.size, map.id);
     const proxyGeo = new THREE.BoxGeometry(c.size, kind === 'barrel' ? c.size * 1.15 : c.size, c.size);
     const proxy = new THREE.Mesh(proxyGeo, proxyMat);
     proxy.userData.crateId = c.id;
@@ -2352,6 +2607,60 @@ export function buildArenaMapScene(
   // Street vehicles, streetlamps, traffic signals, gas pumps, hydrants & mailboxes
   buildStreetProps(map, root, renderer, disposables, collidableMeshes, raycastColliders, batches.aoPlanes);
 
+  // Poly Haven 3D environment dressing: ferns, weathered boulders, and old tyres grounded around the arena perimeter
+  const scatterRand = seededRand(map.id.length * 131 + 42);
+  const boulderCount = isGreenOuter || isDesertOuter || isIceOuter || map.id === 'zen-pagoda' || map.id === 'safehouse-manor' ? 12 : 6;
+  const boulderTint = isDesertOuter
+    ? 0xc47e52
+    : isIceOuter
+      ? 0x7d99b6
+      : map.id === 'zen-pagoda'
+        ? 0x8a929a
+        : 0x6f7780;
+  for (let i = 0; i < boulderCount; i++) {
+    const angle = (i / boulderCount) * Math.PI * 2 + scatterRand() * 0.28;
+    const dist = map.halfExtent + 4.2 + scatterRand() * 9.5;
+    const targetH = 1.15 + scatterRand() * 1.65;
+    const boulder = assetRegistry.instantiatePropVariant('boulder', targetH, 'all', boulderTint, true);
+    if (boulder) {
+      boulder.position.set(Math.cos(angle) * dist, 0, Math.sin(angle) * dist);
+      boulder.rotation.y = scatterRand() * Math.PI * 2;
+      root.add(boulder);
+    }
+  }
+
+  if (isGreenOuter || map.id === 'zen-pagoda' || map.id === 'safehouse-manor' || map.id === 'oasis-temple') {
+    const fernTint = map.id === 'oasis-temple' ? 0x82994a : map.id === 'zen-pagoda' ? 0x4f7f44 : 0x5c9449;
+    const fernCount = 14;
+    for (let i = 0; i < fernCount; i++) {
+      const angle = (i / fernCount) * Math.PI * 2 + 0.19 + scatterRand() * 0.25;
+      const dist = map.halfExtent + 2.4 + scatterRand() * 5.2;
+      const fern = assetRegistry.instantiatePropVariant('fern', 0.85 + scatterRand() * 0.45, 'fern_b', fernTint, true);
+      if (fern) {
+        fern.position.set(Math.cos(angle) * dist, 0, Math.sin(angle) * dist);
+        fern.rotation.y = scatterRand() * Math.PI * 2;
+        root.add(fern);
+      }
+    }
+  }
+
+  if (map.id === 'obsidian-foundry' || map.id === 'tilted-boulevard' || map.id === 'dusty-highway' || map.id === 'cyber-harbor') {
+    const tyrePositions: Array<[number, number, number]> = [
+      [-map.halfExtent + 2.8, map.halfExtent - 3.2, 0.2],
+      [map.halfExtent - 3.1, -map.halfExtent + 3.4, 1.1],
+      [-map.halfExtent + 3.4, -map.halfExtent + 2.9, 2.2],
+      [map.halfExtent - 2.9, map.halfExtent - 3.0, 0.7],
+    ];
+    for (const [tx, tz, ry] of tyrePositions) {
+      const tyre = assetRegistry.instantiatePropVariant('tyre', 0.68, 'all', 0x2a2f36, true);
+      if (tyre) {
+        tyre.position.set(tx, 0, tz);
+        tyre.rotation.y = ry;
+        root.add(tyre);
+      }
+    }
+  }
+
   // Batch all ground contact AO decals into 1 InstancedMesh draw call
   if (batches.aoPlanes.length > 0) {
     const aoBaseGeo = new THREE.PlaneGeometry(1, 1);
@@ -2398,11 +2707,11 @@ export function buildArenaMapScene(
   const moteMat = new THREE.PointsMaterial({
     map: moteTex,
     color: moteColors[map.id] ?? 0xfdba74,
-    size: map.id === 'borealis-citadel' ? 0.34 : 0.26,
+    size: map.id === 'borealis-citadel' ? 0.15 : 0.075,
     transparent: true,
-    opacity: 0.65,
+    opacity: map.id === 'borealis-citadel' ? 0.44 : 0.24,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: map.id === 'neon-rooftop' ? THREE.AdditiveBlending : THREE.NormalBlending,
   });
   const ambientMotes = new THREE.Points(moteGeo, moteMat);
   root.add(ambientMotes);

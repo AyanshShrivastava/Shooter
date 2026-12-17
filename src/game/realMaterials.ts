@@ -1,9 +1,31 @@
 import * as THREE from 'three';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import brickWallUrl from '../assets/images/seamless_brick_wall_1795926535819.jpg';
 import asphaltRoadUrl from '../assets/images/seamless_asphalt_road_1795926535206.jpg';
 import grassTurfUrl from '../assets/images/seamless_grass_turf_1795926535680.jpg';
 import concretePavementUrl from '../assets/images/seamless_concrete_pavement_1795929149190.jpg';
 import woodSidingUrl from '../assets/images/seamless_wood_siding_1795929165331.jpg';
+
+export interface PolyHavenPbrMaps {
+  diff: THREE.Texture;
+  nor: THREE.Texture;
+  rough: THREE.Texture;
+}
+
+export interface PolyHavenLibrary {
+  concreteWorn: PolyHavenPbrMaps | null;
+  asphalt: PolyHavenPbrMaps | null;
+  redBrick: PolyHavenPbrMaps | null;
+  corrugatedIron: PolyHavenPbrMaps | null;
+  metalPlate: PolyHavenPbrMaps | null;
+  rustMetal: PolyHavenPbrMaps | null;
+  woodPlanks: PolyHavenPbrMaps | null;
+  rockFace: PolyHavenPbrMaps | null;
+  grassGround: PolyHavenPbrMaps | null;
+  sandGround: PolyHavenPbrMaps | null;
+  snowIce: PolyHavenPbrMaps | null;
+  gunGrip: PolyHavenPbrMaps | null;
+}
 
 export interface RealSurfaceTextures {
   brickDiff: THREE.Texture | null;
@@ -24,22 +46,47 @@ export interface RealSurfaceTextures {
   brickBump: THREE.CanvasTexture;
   asphaltBump: THREE.CanvasTexture;
   wetAsphaltRough: THREE.CanvasTexture;
-  wetConcreteDiff: THREE.CanvasTexture;
-  wetConcreteNor: THREE.CanvasTexture;
-  wetConcreteRough: THREE.CanvasTexture;
+  wetConcreteDiff: THREE.Texture;
+  wetConcreteNor: THREE.Texture;
+  wetConcreteRough: THREE.Texture;
+  weatheredConcreteDiff: THREE.Texture;
+  weatheredConcreteNor: THREE.Texture;
+  weatheredConcreteRough: THREE.Texture;
+  naturalRockDiff: THREE.Texture;
+  naturalRockNor: THREE.Texture;
+  naturalRockRough: THREE.Texture;
+  metalPlateDiff: THREE.Texture;
+  metalPlateNor: THREE.Texture;
+  metalPlateRough: THREE.Texture;
+  rustMetalDiff: THREE.Texture;
+  rustMetalNor: THREE.Texture;
+  rustMetalRough: THREE.Texture;
+  sandDiff: THREE.Texture | null;
+  sandNor: THREE.Texture | null;
+  sandRough: THREE.Texture | null;
+  snowDiff: THREE.Texture | null;
+  snowNor: THREE.Texture | null;
+  snowRough: THREE.Texture | null;
+  gunGripDiff: THREE.Texture | null;
+  gunGripNor: THREE.Texture | null;
+  gunGripRough: THREE.Texture | null;
+  waterNor: THREE.CanvasTexture;
   stormSkyTex: THREE.CanvasTexture;
-  corrugatedRedDiff: THREE.CanvasTexture;
-  corrugatedSteelDiff: THREE.CanvasTexture;
-  corrugatedNor: THREE.CanvasTexture;
-  corrugatedRough: THREE.CanvasTexture;
-  cargoRedDiff: THREE.CanvasTexture;
-  cargoSlateDiff: THREE.CanvasTexture;
-  cargoOliveDiff: THREE.CanvasTexture;
-  cargoNor: THREE.CanvasTexture;
-  cargoRough: THREE.CanvasTexture;
+  skyDomeDaylightTex: THREE.CanvasTexture;
+  skyDomeSunsetTex: THREE.CanvasTexture;
+  skyDomeTwilightTex: THREE.CanvasTexture;
+  corrugatedRedDiff: THREE.Texture;
+  corrugatedSteelDiff: THREE.Texture;
+  corrugatedNor: THREE.Texture;
+  corrugatedRough: THREE.Texture;
+  cargoRedDiff: THREE.Texture;
+  cargoSlateDiff: THREE.Texture;
+  cargoOliveDiff: THREE.Texture;
+  cargoNor: THREE.Texture;
+  cargoRough: THREE.Texture;
   hazardBarrierDiff: THREE.CanvasTexture;
-  hazardBarrierNor: THREE.CanvasTexture;
-  hazardBarrierRough: THREE.CanvasTexture;
+  hazardBarrierNor: THREE.Texture;
+  hazardBarrierRough: THREE.Texture;
   shutterDoorDiff: THREE.CanvasTexture;
   shutterDoorNor: THREE.CanvasTexture;
   clapboardDiff: THREE.CanvasTexture;
@@ -54,9 +101,11 @@ export interface RealSurfaceTextures {
   concretePlazaBump: THREE.CanvasTexture;
   sidewalkDiff: THREE.CanvasTexture;
   sidewalkBump: THREE.CanvasTexture;
-  woodPlankDiff: THREE.CanvasTexture;
+  woodPlankDiff: THREE.Texture;
+  woodPlankNor: THREE.Texture | null;
+  woodPlankRough: THREE.Texture | null;
   woodPlankBump: THREE.CanvasTexture;
-  zenStoneDiff: THREE.CanvasTexture;
+  zenStoneDiff: THREE.Texture;
   zenStoneBump: THREE.CanvasTexture;
   foliageLeafDiff: THREE.CanvasTexture;
   foliageCardDiff: THREE.CanvasTexture;
@@ -71,9 +120,11 @@ export interface RealSurfaceTextures {
   skyscraperRough: THREE.CanvasTexture;
   windowPaneDiff: THREE.CanvasTexture;
   windowPaneLitDiff: THREE.CanvasTexture;
+  ph: PolyHavenLibrary;
 }
 
 const imageLoader = new THREE.TextureLoader();
+const hdrLoader = new HDRLoader();
 let cachedSurfaces: RealSurfaceTextures | null = null;
 let realPreloadPromise: Promise<void> | null = null;
 let loadedBrick: THREE.Texture | null = null;
@@ -81,6 +132,96 @@ let loadedAsphalt: THREE.Texture | null = null;
 let loadedGrass: THREE.Texture | null = null;
 let loadedConcrete: THREE.Texture | null = null;
 let loadedSiding: THREE.Texture | null = null;
+
+const phHdriCache = new Map<SkyDomePreset, THREE.DataTexture>();
+const phLibrary: PolyHavenLibrary = {
+  concreteWorn: null,
+  asphalt: null,
+  redBrick: null,
+  corrugatedIron: null,
+  metalPlate: null,
+  rustMetal: null,
+  woodPlanks: null,
+  rockFace: null,
+  grassGround: null,
+  sandGround: null,
+  snowIce: null,
+  gunGrip: null,
+};
+
+/**
+ * Lifts a biome/prop hex tint toward white so photoreal Poly Haven albedo maps keep rich color
+ * without becoming crushed/muddy when multiplied by material.color.
+ */
+export function liftPolyHavenTint(
+  hexOrColor: string | number | THREE.Color,
+  liftToWhite = 0.36,
+): THREE.Color {
+  const c =
+    hexOrColor instanceof THREE.Color
+      ? hexOrColor.clone()
+      : new THREE.Color(hexOrColor);
+  return c.lerp(new THREE.Color(0xffffff), Math.max(0, Math.min(0.88, liftToWhite)));
+}
+
+export function getLoadedPolyHavenLibrary(): PolyHavenLibrary {
+  return phLibrary;
+}
+
+export function getBiomeHdriTexture(mapId: string): THREE.DataTexture | null {
+  const preset = getSkyDomePresetForMap(mapId);
+  return phHdriCache.get(preset) ?? null;
+}
+
+function loadHdrSky(url: string): Promise<THREE.DataTexture | null> {
+  return new Promise((resolve) => {
+    hdrLoader.load(
+      url,
+      (tex) => {
+        tex.mapping = THREE.EquirectangularReflectionMapping;
+        tex.needsUpdate = true;
+        resolve(tex);
+      },
+      undefined,
+      () => resolve(null),
+    );
+  });
+}
+
+function loadRawTexture(
+  url: string,
+  colorSpace: THREE.ColorSpace,
+  maxAniso: number,
+): Promise<THREE.Texture | null> {
+  return new Promise((resolve) => {
+    imageLoader.load(
+      url,
+      (tex) => {
+        tex.colorSpace = colorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.anisotropy = Math.min(8, maxAniso);
+        tex.needsUpdate = true;
+        resolve(tex);
+      },
+      undefined,
+      () => resolve(null),
+    );
+  });
+}
+
+async function loadPolyHavenPbrSet(
+  slot: string,
+  maxAniso: number,
+): Promise<PolyHavenPbrMaps | null> {
+  const [diff, nor, rough] = await Promise.all([
+    loadRawTexture(`/textures/ph/${slot}/diff.jpg`, THREE.SRGBColorSpace, maxAniso),
+    loadRawTexture(`/textures/ph/${slot}/nor.jpg`, THREE.NoColorSpace, maxAniso),
+    loadRawTexture(`/textures/ph/${slot}/rough.jpg`, THREE.NoColorSpace, maxAniso),
+  ]);
+  if (!diff || !nor || !rough) return null;
+  return { diff, nor, rough };
+}
 
 function makeRand(seed: number): () => number {
   let s = seed % 2147483647;
@@ -1083,22 +1224,24 @@ function sampleSeamlessPuddleMask(u: number, v: number, seed: number): number {
   const TAU = Math.PI * 2;
   const wx =
     u +
-    0.15 * Math.sin(v * TAU + seed * 1.1) +
-    0.08 * Math.cos((u + v) * TAU * 2 + seed * 0.7);
+    0.16 * Math.sin(v * TAU + seed * 1.1) +
+    0.08 * Math.cos((u + v) * TAU * 2 + seed * 0.7) +
+    0.03 * Math.sin((u * 3 - v * 2) * TAU + seed * 1.9);
   const wy =
     v +
-    0.15 * Math.cos(u * TAU - seed * 0.8) +
-    0.08 * Math.sin((u - v) * TAU * 2 - seed * 1.3);
+    0.16 * Math.cos(u * TAU - seed * 0.8) +
+    0.08 * Math.sin((u - v) * TAU * 2 - seed * 1.3) +
+    0.03 * Math.cos((u * 2 + v * 3) * TAU - seed * 0.5);
 
   const f =
-    0.42 * Math.sin(wx * TAU * 2 + seed) * Math.cos(wy * TAU + seed * 0.5) +
-    0.27 * Math.sin((wx * 3 - wy * 2) * TAU + seed * 1.7) +
-    0.19 * Math.cos((wx * 2 + wy * 4) * TAU - seed * 0.9) +
-    0.12 * Math.sin((wx * 5 + wy * 3) * TAU + seed * 2.3);
+    0.38 * Math.sin(wx * TAU * 2 + seed) * Math.cos(wy * TAU * 2 + seed * 0.5) +
+    0.26 * Math.sin((wx * 3 - wy * 2) * TAU + seed * 1.7) +
+    0.2 * Math.cos((wx * 2 + wy * 4) * TAU - seed * 0.9) +
+    0.16 * Math.sin((wx * 6 + wy * 5) * TAU + seed * 2.3);
 
   const norm = (f + 1) * 0.5;
-  if (norm <= 0.57) return 0;
-  return Math.min(1, (norm - 0.57) / 0.22);
+  if (norm <= 0.635) return 0;
+  return Math.min(1, (norm - 0.635) / 0.16);
 }
 
 function deriveWetAsphaltRoughness(
@@ -1164,44 +1307,44 @@ function createWetConcreteMaps(maxAniso: number): {
   const ctxR = cRough.getContext('2d')!;
   const rand = makeRand(4141);
 
-  // Gritty weathered industrial concrete base
-  ctxD.fillStyle = '#626870';
+  // Gritty dark-slate weathered industrial concrete base
+  ctxD.fillStyle = '#484e56';
   ctxD.fillRect(0, 0, size, size);
   ctxH.fillStyle = '#808080';
   ctxH.fillRect(0, 0, size, size);
-  ctxR.fillStyle = '#dcdcdc';
+  ctxR.fillStyle = '#dedede';
   ctxR.fillRect(0, 0, size, size);
 
   // Concrete slab expansion seams (2x2 slabs)
   const step = size / 2;
   for (let r = 0; r < 2; r++) {
     for (let col = 0; col < 2; col++) {
-      const v = 94 + Math.floor((rand() - 0.5) * 10);
-      ctxD.fillStyle = `rgb(${v},${v + 3},${v + 6})`;
+      const v = 74 + Math.floor((rand() - 0.5) * 10);
+      ctxD.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
       ctxD.fillRect(col * step + 2, r * step + 2, step - 4, step - 4);
     }
   }
 
-  // Fine troweled concrete grain & subtle pitting (avoid harsh pebble bumps)
-  for (let i = 0; i < 8000; i++) {
+  // Fine troweled concrete aggregate grain & subtle pitting
+  for (let i = 0; i < 8500; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const v = 76 + Math.floor(rand() * 44);
-    ctxD.fillStyle = `rgba(${v},${v + 2},${v + 4},0.22)`;
+    const v = 56 + Math.floor(rand() * 42);
+    ctxD.fillStyle = `rgba(${v},${v + 2},${v + 4},0.25)`;
     ctxD.fillRect(x, y, 2, 2);
-    const hv = 121 + Math.floor(rand() * 14);
+    const hv = 120 + Math.floor(rand() * 16);
     ctxH.fillStyle = `rgb(${hv},${hv},${hv})`;
     ctxH.fillRect(x, y, 2, 2);
   }
 
-  // Subtle grime & mineral staining along slab edges
-  for (let i = 0; i < 18; i++) {
+  // Oil/dirt grime & mineral staining along slab edges
+  for (let i = 0; i < 22; i++) {
     const sx = rand() * size;
     const sy = rand() * size;
-    const sr = 24 + rand() * 52;
+    const sr = 24 + rand() * 54;
     const sg = ctxD.createRadialGradient(sx, sy, 2, sx, sy, sr);
-    sg.addColorStop(0, 'rgba(64, 55, 45, 0.16)');
-    sg.addColorStop(1, 'rgba(64, 55, 45, 0)');
+    sg.addColorStop(0, 'rgba(38, 34, 28, 0.22)');
+    sg.addColorStop(1, 'rgba(38, 34, 28, 0)');
     ctxD.fillStyle = sg;
     ctxD.beginPath();
     ctxD.arc(sx, sy, sr, 0, Math.PI * 2);
@@ -1209,7 +1352,7 @@ function createWetConcreteMaps(maxAniso: number): {
   }
 
   // Slab joint crevices & jagged stress cracks
-  ctxD.strokeStyle = 'rgba(20, 22, 26, 0.65)';
+  ctxD.strokeStyle = 'rgba(18, 20, 24, 0.7)';
   ctxD.lineWidth = 2.5;
   ctxH.strokeStyle = '#383838';
   ctxH.lineWidth = 3.5;
@@ -1248,7 +1391,7 @@ function createWetConcreteMaps(maxAniso: number): {
     ctxH.stroke();
   }
 
-  // Seamless multi-octave FBM rainwater puddles (organic ragged shapes, subtle wet darkening, mirror roughness)
+  // Seamless multi-octave rainwater puddles (dark wet albedo + crisp specular sky reflection)
   const diffImg = ctxD.getImageData(0, 0, size, size);
   const heightImg = ctxH.getImageData(0, 0, size, size);
   const roughImg = ctxR.getImageData(0, 0, size, size);
@@ -1262,21 +1405,20 @@ function createWetConcreteMaps(maxAniso: number): {
       const u = x / size;
       const o = (y * size + x) * 4;
       const wet = sampleSeamlessPuddleMask(u, v, 5.1);
-      const damp = Math.min(1, wet * 2.1);
+      const damp = Math.min(1, wet * 2.4);
 
-      const albedoScale = 1 - damp * 0.16 - wet * 0.14;
+      const albedoScale = 1 - damp * 0.28 - wet * 0.26;
       dData[o] = Math.round(dData[o] * albedoScale);
       dData[o + 1] = Math.round(dData[o + 1] * albedoScale);
       dData[o + 2] = Math.round(dData[o + 2] * albedoScale);
 
-      const roughVal = Math.round(220 * (1 - wet * 0.91) + 18 * wet);
+      const roughVal = Math.round(224 * (1 - wet * 0.9) + 22 * wet);
       rData[o] = roughVal;
       rData[o + 1] = roughVal;
       rData[o + 2] = roughVal;
       rData[o + 3] = 255;
 
-      // Flatten surface micro-relief smoothly inside standing puddles
-      const flatBlend = wet * 0.86;
+      const flatBlend = wet * 0.9;
       const hVal = Math.round(hData[o] * (1 - flatBlend) + 128 * flatBlend);
       hData[o] = hVal;
       hData[o + 1] = hVal;
@@ -1294,6 +1436,191 @@ function createWetConcreteMaps(maxAniso: number): {
     nor: derived.nor,
     rough: finalizeCanvasTex(cRough, THREE.NoColorSpace, maxAniso),
   };
+}
+
+function createWeatheredConcreteMaps(maxAniso: number): {
+  diff: THREE.CanvasTexture;
+  nor: THREE.CanvasTexture;
+  rough: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const cDiff = document.createElement('canvas');
+  const cHeight = document.createElement('canvas');
+  cDiff.width = cHeight.width = size;
+  cDiff.height = cHeight.height = size;
+  const ctxD = cDiff.getContext('2d')!;
+  const ctxH = cHeight.getContext('2d')!;
+  const rand = makeRand(9191);
+
+  // Neutral-slate architectural poured concrete so map tints apply naturally without plastic sheen
+  ctxD.fillStyle = '#9aa1aa';
+  ctxD.fillRect(0, 0, size, size);
+  ctxH.fillStyle = '#989898';
+  ctxH.fillRect(0, 0, size, size);
+
+  // Cast-in-place horizontal formwork panel bands + tie holes
+  const panelH = size / 4;
+  const panelW = size / 2;
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 2; col++) {
+      const shade = 148 + Math.floor((rand() - 0.5) * 16);
+      ctxD.fillStyle = `rgb(${shade},${shade + 2},${shade + 5})`;
+      ctxD.fillRect(col * panelW + 2, row * panelH + 2, panelW - 4, panelH - 4);
+      for (const tx of [col * panelW + 32, (col + 1) * panelW - 32]) {
+        const ty = row * panelH + panelH * 0.5;
+        ctxD.fillStyle = 'rgba(42, 46, 52, 0.72)';
+        ctxD.beginPath();
+        ctxD.arc(tx, ty, 5, 0, Math.PI * 2);
+        ctxD.fill();
+        ctxH.fillStyle = '#383838';
+        ctxH.beginPath();
+        ctxH.arc(tx, ty, 6, 0, Math.PI * 2);
+        ctxH.fill();
+      }
+    }
+  }
+
+  // Formwork seams
+  ctxD.strokeStyle = 'rgba(45, 50, 56, 0.52)';
+  ctxD.lineWidth = 2;
+  ctxH.strokeStyle = '#505050';
+  ctxH.lineWidth = 2.5;
+  for (let y = 0; y <= size; y += panelH) {
+    ctxD.beginPath();
+    ctxD.moveTo(0, y);
+    ctxD.lineTo(size, y);
+    ctxD.stroke();
+    ctxH.beginPath();
+    ctxH.moveTo(0, y);
+    ctxH.lineTo(size, y);
+    ctxH.stroke();
+  }
+  for (let x = 0; x <= size; x += panelW) {
+    ctxD.beginPath();
+    ctxD.moveTo(x, 0);
+    ctxD.lineTo(x, size);
+    ctxD.stroke();
+  }
+
+  // Fine mineral pitting + aggregate grain
+  for (let i = 0; i < 9000; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const v = 112 + Math.floor(rand() * 58);
+    ctxD.fillStyle = `rgba(${v},${v + 2},${v + 4},0.28)`;
+    ctxD.fillRect(x, y, 2, 2);
+    const hv = 118 + Math.floor(rand() * 68);
+    ctxH.fillStyle = `rgb(${hv},${hv},${hv})`;
+    ctxH.fillRect(x, y, 2, 2);
+  }
+
+  // Vertical rain-streak grime & subtle rust leaks from seams
+  for (let i = 0; i < 120; i++) {
+    const sx = rand() * size;
+    const sy = rand() * size;
+    const sw = 2 + rand() * 8;
+    const sh = 24 + rand() * 110;
+    ctxD.fillStyle = rand() > 0.35 ? 'rgba(54, 58, 62, 0.16)' : 'rgba(84, 54, 34, 0.13)';
+    ctxD.fillRect(sx, sy, sw, sh);
+  }
+
+  const derived = deriveNormalAndRoughnessFromSource(cHeight, size, 1.55, 0.82, 0.16, false, maxAniso);
+  return {
+    diff: finalizeCanvasTex(cDiff, THREE.SRGBColorSpace, maxAniso),
+    nor: derived.nor,
+    rough: derived.rough,
+  };
+}
+
+function createNaturalRockMaps(maxAniso: number): {
+  diff: THREE.CanvasTexture;
+  nor: THREE.CanvasTexture;
+  rough: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const cDiff = document.createElement('canvas');
+  const cHeight = document.createElement('canvas');
+  cDiff.width = cHeight.width = size;
+  cDiff.height = cHeight.height = size;
+  const ctxD = cDiff.getContext('2d')!;
+  const ctxH = cHeight.getContext('2d')!;
+  const dImg = ctxD.createImageData(size, size);
+  const hImg = ctxH.createImageData(size, size);
+  const dData = dImg.data;
+  const hData = hImg.data;
+  const TAU = Math.PI * 2;
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const o = (y * size + x) * 4;
+      const warp = 0.08 * Math.sin(u * TAU * 3 + v * TAU * 2) + 0.04 * Math.cos(u * TAU * 7 - v * TAU * 4);
+      const strata =
+        0.45 * Math.sin((v + warp) * TAU * 6) +
+        0.28 * Math.sin((v * 2.0 + warp * 1.4) * TAU * 9 + 1.2) +
+        0.18 * Math.cos((u * 3 - v * 5) * TAU + 0.7) +
+        0.09 * Math.sin((u * 13 + v * 11) * TAU);
+      const grain = 0.5 + 0.5 * Math.sin((u * 29 + v * 23) * TAU) * Math.cos((u * 19 - v * 31) * TAU);
+      const rockH = Math.max(0, Math.min(1, 0.52 + strata * 0.38 + (grain - 0.5) * 0.14));
+
+      // Neutral warm limestone value so biome tints (red sandstone, alpine basalt, moss stone) multiply cleanly
+      const base = 152 + rockH * 58;
+      dData[o] = Math.min(255, Math.round(base + 6));
+      dData[o + 1] = Math.min(255, Math.round(base));
+      dData[o + 2] = Math.min(255, Math.round(base - 8));
+      dData[o + 3] = 255;
+
+      const hv = Math.round(64 + rockH * 165);
+      hData[o] = hv;
+      hData[o + 1] = hv;
+      hData[o + 2] = hv;
+      hData[o + 3] = 255;
+    }
+  }
+  ctxD.putImageData(dImg, 0, 0);
+  ctxH.putImageData(hImg, 0, 0);
+
+  const derived = deriveNormalAndRoughnessFromSource(cHeight, size, 2.4, 0.86, 0.14, false, maxAniso);
+  return {
+    diff: finalizeCanvasTex(cDiff, THREE.SRGBColorSpace, maxAniso),
+    nor: derived.nor,
+    rough: derived.rough,
+  };
+}
+
+function createWaterNormalMap(maxAniso: number): THREE.CanvasTexture {
+  const size = 512;
+  const cHeight = document.createElement('canvas');
+  cHeight.width = size;
+  cHeight.height = size;
+  const ctxH = cHeight.getContext('2d')!;
+  const img = ctxH.createImageData(size, size);
+  const data = img.data;
+  const TAU = Math.PI * 2;
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const o = (y * size + x) * 4;
+      const h =
+        0.34 * Math.sin((u * 3 + v * 2) * TAU) +
+        0.26 * Math.cos((u * 5 - v * 4) * TAU + 1.1) +
+        0.2 * Math.sin((u * 9 + v * 7) * TAU + 2.3) +
+        0.12 * Math.cos((u * 14 - v * 13) * TAU + 0.5) +
+        0.08 * Math.sin((u * 23 + v * 19) * TAU);
+      const val = Math.max(0, Math.min(255, Math.round(128 + h * 96)));
+      data[o] = val;
+      data[o + 1] = val;
+      data[o + 2] = val;
+      data[o + 3] = 255;
+    }
+  }
+  ctxH.putImageData(img, 0, 0);
+  const derived = deriveNormalAndRoughnessFromSource(cHeight, size, 1.45, 0.1, 0.05, false, maxAniso);
+  derived.rough.dispose();
+  return derived.nor;
 }
 
 function createCorrugatedMetalMaps(maxAniso: number): {
@@ -1601,51 +1928,240 @@ export function preloadRealSurfaceTextures(renderer: THREE.WebGLRenderer): Promi
     loadSeamlessImage(grassTurfUrl, maxAniso),
     loadSeamlessImage(concretePavementUrl, maxAniso),
     loadSeamlessImage(woodSidingUrl, maxAniso),
-  ]).then(([brick, asphalt, grass, concrete, siding]) => {
-    loadedBrick = brick;
-    loadedAsphalt = asphalt;
-    loadedGrass = grass;
-    loadedConcrete = concrete;
-    loadedSiding = siding;
+    loadHdrSky('/hdri/storm.hdr'),
+    loadHdrSky('/hdri/daylight.hdr'),
+    loadHdrSky('/hdri/sunset.hdr'),
+    loadHdrSky('/hdri/twilight.hdr'),
+    loadPolyHavenPbrSet('concrete_worn', maxAniso),
+    loadPolyHavenPbrSet('asphalt', maxAniso),
+    loadPolyHavenPbrSet('red_brick', maxAniso),
+    loadPolyHavenPbrSet('corrugated_iron', maxAniso),
+    loadPolyHavenPbrSet('metal_plate', maxAniso),
+    loadPolyHavenPbrSet('rust_metal', maxAniso),
+    loadPolyHavenPbrSet('wood_planks', maxAniso),
+    loadPolyHavenPbrSet('rock_face', maxAniso),
+    loadPolyHavenPbrSet('grass_ground', maxAniso),
+    loadPolyHavenPbrSet('sand_ground', maxAniso),
+    loadPolyHavenPbrSet('snow_ice', maxAniso),
+    loadPolyHavenPbrSet('gun_grip', maxAniso),
+  ]).then(
+    ([
+      brick,
+      asphalt,
+      grass,
+      concrete,
+      siding,
+      stormHdr,
+      daylightHdr,
+      sunsetHdr,
+      twilightHdr,
+      concreteWorn,
+      phAsphalt,
+      redBrick,
+      corrugatedIron,
+      metalPlate,
+      rustMetal,
+      woodPlanks,
+      rockFace,
+      grassGround,
+      sandGround,
+      snowIce,
+      gunGrip,
+    ]) => {
+      if (stormHdr) phHdriCache.set('storm', stormHdr);
+      if (daylightHdr) phHdriCache.set('daylight', daylightHdr);
+      if (sunsetHdr) phHdriCache.set('sunset', sunsetHdr);
+      if (twilightHdr) phHdriCache.set('twilight', twilightHdr);
 
-    const surfaces = getRealSurfaceTextures(renderer);
-    surfaces.brickDiff = brick;
-    surfaces.asphaltDiff = asphalt;
-    surfaces.grassDiff = grass;
-    surfaces.concreteDiff = concrete;
-    surfaces.sidingDiff = siding;
+      phLibrary.concreteWorn = concreteWorn;
+      phLibrary.asphalt = phAsphalt;
+      phLibrary.redBrick = redBrick;
+      phLibrary.corrugatedIron = corrugatedIron;
+      phLibrary.metalPlate = metalPlate;
+      phLibrary.rustMetal = rustMetal;
+      phLibrary.woodPlanks = woodPlanks;
+      phLibrary.rockFace = rockFace;
+      phLibrary.grassGround = grassGround;
+      phLibrary.sandGround = sandGround;
+      phLibrary.snowIce = snowIce;
+      phLibrary.gunGrip = gunGrip;
 
-    if (brick?.image) {
-      const m = deriveNormalAndRoughnessFromSource(brick.image as CanvasImageSource, 512, 1.85, 0.78, 0.18, false, maxAniso);
-      surfaces.brickNor = m.nor;
-      surfaces.brickRough = m.rough;
-    }
-    if (asphalt?.image) {
-      const m = deriveNormalAndRoughnessFromSource(asphalt.image as CanvasImageSource, 512, 0.85, 0.72, 0.2, false, maxAniso);
-      surfaces.asphaltNor = m.nor;
-      surfaces.asphaltRough = m.rough;
-      surfaces.wetAsphaltRough = deriveWetAsphaltRoughness(asphalt.image as CanvasImageSource, 512, maxAniso);
-    }
-    if (grass?.image) {
-      const m = deriveNormalAndRoughnessFromSource(grass.image as CanvasImageSource, 512, 1.15, 0.8, 0.16, false, maxAniso);
-      surfaces.grassNor = m.nor;
-      surfaces.grassRough = m.rough;
-    }
-    if (concrete?.image) {
-      const m = deriveNormalAndRoughnessFromSource(concrete.image as CanvasImageSource, 512, 1.05, 0.74, 0.2, false, maxAniso);
-      surfaces.concreteNor = m.nor;
-      surfaces.concreteRough = m.rough;
-    }
-    if (siding?.image) {
-      const m = deriveNormalAndRoughnessFromSource(siding.image as CanvasImageSource, 512, 1.2, 0.64, 0.22, false, maxAniso);
-      surfaces.sidingNor = m.nor;
-      surfaces.sidingRough = m.rough;
-    }
-  });
+      loadedBrick = redBrick?.diff ?? brick;
+      loadedAsphalt = phAsphalt?.diff ?? asphalt;
+      loadedGrass = grassGround?.diff ?? grass;
+      loadedConcrete = concreteWorn?.diff ?? concrete;
+      loadedSiding = siding;
+
+      const surfaces = getRealSurfaceTextures(renderer);
+      surfaces.ph = phLibrary;
+      surfaces.brickDiff = loadedBrick;
+      surfaces.asphaltDiff = loadedAsphalt;
+      surfaces.grassDiff = loadedGrass;
+      surfaces.concreteDiff = loadedConcrete;
+      surfaces.sidingDiff = siding;
+
+      if (redBrick) {
+        surfaces.brickNor = redBrick.nor;
+        surfaces.brickRough = redBrick.rough;
+      } else if (brick?.image) {
+        const m = deriveNormalAndRoughnessFromSource(brick.image as CanvasImageSource, 512, 1.85, 0.78, 0.18, false, maxAniso);
+        surfaces.brickNor = m.nor;
+        surfaces.brickRough = m.rough;
+      }
+
+      if (phAsphalt) {
+        surfaces.asphaltNor = phAsphalt.nor;
+        surfaces.asphaltRough = phAsphalt.rough;
+        if (phAsphalt.diff?.image) {
+          surfaces.wetAsphaltRough = deriveWetAsphaltRoughness(phAsphalt.diff.image as CanvasImageSource, 512, maxAniso);
+        }
+      } else if (asphalt?.image) {
+        const m = deriveNormalAndRoughnessFromSource(asphalt.image as CanvasImageSource, 512, 0.85, 0.72, 0.2, false, maxAniso);
+        surfaces.asphaltNor = m.nor;
+        surfaces.asphaltRough = m.rough;
+        surfaces.wetAsphaltRough = deriveWetAsphaltRoughness(asphalt.image as CanvasImageSource, 512, maxAniso);
+      }
+
+      if (grassGround) {
+        surfaces.grassNor = grassGround.nor;
+        surfaces.grassRough = grassGround.rough;
+      } else if (grass?.image) {
+        const m = deriveNormalAndRoughnessFromSource(grass.image as CanvasImageSource, 512, 1.15, 0.8, 0.16, false, maxAniso);
+        surfaces.grassNor = m.nor;
+        surfaces.grassRough = m.rough;
+      }
+
+      if (concreteWorn) {
+        surfaces.concreteNor = concreteWorn.nor;
+        surfaces.concreteRough = concreteWorn.rough;
+        surfaces.wetConcreteDiff = concreteWorn.diff;
+        surfaces.wetConcreteNor = concreteWorn.nor;
+        if (concreteWorn.rough?.image) {
+          surfaces.wetConcreteRough = deriveWetAsphaltRoughness(
+            concreteWorn.rough.image as CanvasImageSource,
+            512,
+            maxAniso,
+          );
+        }
+        surfaces.weatheredConcreteDiff = concreteWorn.diff;
+        surfaces.weatheredConcreteNor = concreteWorn.nor;
+        surfaces.weatheredConcreteRough = concreteWorn.rough;
+        surfaces.hazardBarrierNor = concreteWorn.nor;
+        surfaces.hazardBarrierRough = concreteWorn.rough;
+      } else if (concrete?.image) {
+        const m = deriveNormalAndRoughnessFromSource(concrete.image as CanvasImageSource, 512, 1.05, 0.74, 0.2, false, maxAniso);
+        surfaces.concreteNor = m.nor;
+        surfaces.concreteRough = m.rough;
+      }
+
+      if (siding?.image) {
+        const m = deriveNormalAndRoughnessFromSource(siding.image as CanvasImageSource, 512, 1.2, 0.64, 0.22, false, maxAniso);
+        surfaces.sidingNor = m.nor;
+        surfaces.sidingRough = m.rough;
+      }
+
+      if (corrugatedIron) {
+        surfaces.corrugatedNor = corrugatedIron.nor;
+        surfaces.corrugatedRough = corrugatedIron.rough;
+        surfaces.cargoNor = corrugatedIron.nor;
+        surfaces.cargoRough = corrugatedIron.rough;
+      }
+
+      if (metalPlate) {
+        surfaces.metalPlateDiff = metalPlate.diff;
+        surfaces.metalPlateNor = metalPlate.nor;
+        surfaces.metalPlateRough = metalPlate.rough;
+        surfaces.corrugatedSteelDiff = metalPlate.diff;
+      }
+
+      if (rustMetal) {
+        surfaces.rustMetalDiff = rustMetal.diff;
+        surfaces.rustMetalNor = rustMetal.nor;
+        surfaces.rustMetalRough = rustMetal.rough;
+        surfaces.corrugatedRedDiff = rustMetal.diff;
+      }
+
+      if (woodPlanks) {
+        surfaces.woodPlankDiff = woodPlanks.diff;
+        surfaces.woodPlankNor = woodPlanks.nor;
+        surfaces.woodPlankRough = woodPlanks.rough;
+      }
+
+      if (rockFace) {
+        surfaces.naturalRockDiff = rockFace.diff;
+        surfaces.naturalRockNor = rockFace.nor;
+        surfaces.naturalRockRough = rockFace.rough;
+        surfaces.zenStoneDiff = rockFace.diff;
+      }
+
+      if (sandGround) {
+        surfaces.sandDiff = sandGround.diff;
+        surfaces.sandNor = sandGround.nor;
+        surfaces.sandRough = sandGround.rough;
+      }
+
+      if (snowIce) {
+        surfaces.snowDiff = snowIce.diff;
+        surfaces.snowNor = snowIce.nor;
+        surfaces.snowRough = snowIce.rough;
+      }
+
+      if (gunGrip) {
+        surfaces.gunGripDiff = gunGrip.diff;
+        surfaces.gunGripNor = gunGrip.nor;
+        surfaces.gunGripRough = gunGrip.rough;
+      }
+    },
+  );
   return realPreloadPromise;
 }
 
-function createStormSkyDomeTexture(maxAniso: number): THREE.CanvasTexture {
+export type SkyDomePreset = 'storm' | 'daylight' | 'sunset' | 'twilight';
+
+function periodicSkyHash(ix: number, iy: number, periodX: number, seed: number): number {
+  const px = ((ix % periodX) + periodX) % periodX;
+  let n = (px * 374761393 + iy * 668265263 + seed * 1442695041) | 0;
+  n = (n ^ (n >>> 13)) * 1274126177;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+function periodicSkyValueNoise(u: number, v: number, freqX: number, freqY: number, seed: number): number {
+  const gx = u * freqX;
+  const gy = v * freqY;
+  const x0 = Math.floor(gx);
+  const y0 = Math.floor(gy);
+  const fx = gx - x0;
+  const fy = gy - y0;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+
+  const v00 = periodicSkyHash(x0, y0, freqX, seed);
+  const v10 = periodicSkyHash(x0 + 1, y0, freqX, seed);
+  const v01 = periodicSkyHash(x0, y0 + 1, freqX, seed);
+  const v11 = periodicSkyHash(x0 + 1, y0 + 1, freqX, seed);
+
+  const a = v00 + (v10 - v00) * sx;
+  const b = v01 + (v11 - v01) * sx;
+  return a + (b - a) * sy;
+}
+
+function periodicSkyFbm(u: number, v: number, seed: number): number {
+  let sum = 0;
+  let amp = 0.5;
+  let fx = 6;
+  let fy = 4;
+  let norm = 0;
+  for (let oct = 0; oct < 5; oct++) {
+    sum += amp * periodicSkyValueNoise(u, v, fx, fy, seed + oct * 97);
+    norm += amp;
+    amp *= 0.5;
+    fx *= 2;
+    fy *= 2;
+  }
+  return sum / norm;
+}
+
+function createPhotorealSkyDomeTexture(preset: SkyDomePreset, maxAniso: number): THREE.CanvasTexture {
   const w = 1024;
   const h = 512;
   const c = document.createElement('canvas');
@@ -1653,60 +2169,105 @@ function createStormSkyDomeTexture(maxAniso: number): THREE.CanvasTexture {
   c.height = h;
   const ctx = c.getContext('2d')!;
 
-  // Base vertical atmospheric gradient: stormy steel-blue zenith -> warm amber backlit horizon
   const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0.0, '#36414d');
-  grad.addColorStop(0.24, '#5a6066');
-  grad.addColorStop(0.42, '#9a8f7e');
-  grad.addColorStop(0.52, '#dfc7a3');
-  grad.addColorStop(0.62, '#7d7569');
-  grad.addColorStop(1.0, '#2e3338');
+  if (preset === 'storm') {
+    grad.addColorStop(0.0, '#2c3542');
+    grad.addColorStop(0.24, '#4e5660');
+    grad.addColorStop(0.41, '#988c7b');
+    grad.addColorStop(0.51, '#dfc39c');
+    grad.addColorStop(0.62, '#736c62');
+    grad.addColorStop(1.0, '#282d33');
+  } else if (preset === 'daylight') {
+    grad.addColorStop(0.0, '#2a5a96');
+    grad.addColorStop(0.24, '#4e83be');
+    grad.addColorStop(0.43, '#8fb8df');
+    grad.addColorStop(0.51, '#c9ddf0');
+    grad.addColorStop(0.64, '#798e9e');
+    grad.addColorStop(1.0, '#36454f');
+  } else if (preset === 'sunset') {
+    grad.addColorStop(0.0, '#2c3e5e');
+    grad.addColorStop(0.22, '#5a6178');
+    grad.addColorStop(0.41, '#b67d58');
+    grad.addColorStop(0.51, '#f0b678');
+    grad.addColorStop(0.64, '#7b6252');
+    grad.addColorStop(1.0, '#2c2522');
+  } else {
+    grad.addColorStop(0.0, '#10192b');
+    grad.addColorStop(0.26, '#1e304d');
+    grad.addColorStop(0.44, '#365678');
+    grad.addColorStop(0.52, '#547a99');
+    grad.addColorStop(0.64, '#243447');
+    grad.addColorStop(1.0, '#0c1320');
+  }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
   const img = ctx.getImageData(0, 0, w, h);
   const d = img.data;
-  const TAU = Math.PI * 2;
+  const seedBase = preset === 'storm' ? 11 : preset === 'daylight' ? 37 : preset === 'sunset' ? 73 : 109;
 
   for (let y = 0; y < h; y++) {
     const v = y / h;
-    // Upper hemisphere is 0..0.55; sun glow sits near u=0.5, v=0.41
-    const horizonBand = Math.exp(-Math.pow((v - 0.43) / 0.14, 2));
+    const horizonBand = Math.exp(-Math.pow((v - 0.44) / 0.14, 2));
+    const upperSkyWeight = v < 0.53 ? Math.min(1, (0.53 - v) / 0.12) : 0.15;
+
     for (let x = 0; x < w; x++) {
       const u = x / w;
       const o = (y * w + x) * 4;
 
-      const wx = u + 0.11 * Math.sin(v * TAU * 2.0 + 0.6) + 0.05 * Math.cos(u * TAU * 3.0);
-      const wy = v + 0.08 * Math.cos(u * TAU * 2.0 - 0.4) + 0.04 * Math.sin(v * TAU * 4.0);
+      // Subtle domain warp for organic billowing cumulus forms
+      const wx = u + 0.045 * (periodicSkyFbm(u + 0.3, v * 0.9, seedBase + 13) - 0.5);
+      const wy = v + 0.035 * (periodicSkyFbm(u + 0.7, v * 1.1, seedBase + 29) - 0.5);
 
-      const n1 = Math.sin(wx * TAU * 3.0 + 1.1) * Math.cos(wy * TAU * 2.5 + 0.4);
-      const n2 = Math.sin((wx * 5.0 + wy * 3.0) * TAU + 2.1);
-      const n3 = Math.cos((wx * 9.0 - wy * 6.0) * TAU - 1.4);
-      const n4 = Math.sin((wx * 16.0 + wy * 11.0) * TAU + 0.8);
-      const cloudNoise = (0.46 * n1 + 0.28 * n2 + 0.16 * n3 + 0.1 * n4 + 1.0) * 0.5;
-
-      // Sunlit golden cloud rim near sun azimuth (u=0.5)
+      const fbm = periodicSkyFbm(wx, wy, seedBase);
+      const fbmSun = periodicSkyFbm(wx - 0.014, wy + 0.012, seedBase);
       const sunAngleDist = Math.abs(((u - 0.5 + 1.5) % 1) - 0.5);
       const sunGlow = Math.exp(-Math.pow(sunAngleDist / 0.16, 2)) * horizonBand;
-
-      // Dense moody storm cloud bellies
-      const cloudCover = Math.max(0, Math.min(1, (cloudNoise - 0.36) / 0.48));
-      const darkBelly = Math.max(0, Math.min(1, (0.58 - cloudNoise) / 0.35)) * (v < 0.52 ? 1 : 0.3);
+      const sunCore = Math.exp(-Math.pow(sunAngleDist / 0.05, 2)) * Math.exp(-Math.pow((v - 0.44) / 0.055, 2));
 
       let r = d[o];
       let g = d[o + 1];
       let b = d[o + 2];
 
-      // Darken thick storm cloud undersides (#3d4248)
-      r = r * (1 - darkBelly * 0.42) + 60 * darkBelly * 0.42;
-      g = g * (1 - darkBelly * 0.4) + 64 * darkBelly * 0.4;
-      b = b * (1 - darkBelly * 0.36) + 72 * darkBelly * 0.36;
+      const density = Math.max(0, Math.min(1, (fbm - 0.42) / 0.36)) * upperSkyWeight;
+      const edgeHighlight = Math.max(0, Math.min(1, (fbm - fbmSun) * 6.0 + 0.35)) * density;
 
-      // Bright warm golden-hour illuminated cloud tops & breaks
-      const rim = cloudCover * (0.35 + sunGlow * 0.95);
-      r = Math.min(255, r + rim * 92 + sunGlow * 55);
-      g = Math.min(255, g + rim * 76 + sunGlow * 42);
-      b = Math.min(255, b + rim * 54 + sunGlow * 22);
+      if (preset === 'storm') {
+        const belly = Math.max(0, Math.min(1, (0.64 - fbm) / 0.34)) * upperSkyWeight;
+        r = r * (1 - belly * 0.48) + 46 * belly * 0.48;
+        g = g * (1 - belly * 0.46) + 52 * belly * 0.46;
+        b = b * (1 - belly * 0.42) + 60 * belly * 0.42;
+
+        const lit = edgeHighlight * (0.45 + sunGlow * 1.1);
+        r = Math.min(255, r + lit * 112 + sunCore * 80);
+        g = Math.min(255, g + lit * 92 + sunCore * 64);
+        b = Math.min(255, b + lit * 64 + sunCore * 38);
+      } else if (preset === 'daylight') {
+        const cloudUnder = density * (1 - edgeHighlight * 0.65);
+        r = r * (1 - cloudUnder * 0.45) + 124 * cloudUnder * 0.45;
+        g = g * (1 - cloudUnder * 0.45) + 144 * cloudUnder * 0.45;
+        b = b * (1 - cloudUnder * 0.45) + 168 * cloudUnder * 0.45;
+
+        const sunlit = edgeHighlight * (0.75 + sunGlow * 0.55);
+        r = Math.min(255, r + sunlit * 120 + sunCore * 45);
+        g = Math.min(255, g + sunlit * 122 + sunCore * 42);
+        b = Math.min(255, b + sunlit * 118 + sunCore * 30);
+      } else if (preset === 'sunset') {
+        const belly = density * (1 - edgeHighlight * 0.58);
+        r = r * (1 - belly * 0.42) + 84 * belly * 0.42;
+        g = g * (1 - belly * 0.42) + 68 * belly * 0.42;
+        b = b * (1 - belly * 0.42) + 86 * belly * 0.42;
+
+        const warmRim = edgeHighlight * (0.55 + sunGlow * 1.15);
+        r = Math.min(255, r + warmRim * 130 + sunCore * 75);
+        g = Math.min(255, g + warmRim * 88 + sunCore * 52);
+        b = Math.min(255, b + warmRim * 52 + sunCore * 25);
+      } else {
+        const wisp = density * (0.6 + sunGlow * 0.5);
+        r = Math.min(255, r + wisp * 38 + sunCore * 35);
+        g = Math.min(255, g + wisp * 58 + sunCore * 48);
+        b = Math.min(255, b + wisp * 82 + sunCore * 60);
+      }
 
       d[o] = Math.max(0, Math.min(255, Math.round(r)));
       d[o + 1] = Math.max(0, Math.min(255, Math.round(g)));
@@ -1721,6 +2282,22 @@ function createStormSkyDomeTexture(maxAniso: number): THREE.CanvasTexture {
   tex.anisotropy = maxAniso;
   tex.needsUpdate = true;
   return tex;
+}
+
+export function getSkyDomePresetForMap(mapId: string): SkyDomePreset {
+  if (mapId === 'obsidian-foundry' || mapId === 'tilted-boulevard') return 'storm';
+  if (mapId === 'pleasant-suburbs' || mapId === 'estate-garden' || mapId === 'cyber-harbor') return 'daylight';
+  if (mapId === 'borealis-citadel' || mapId === 'neon-rooftop') return 'twilight';
+  return 'sunset';
+}
+
+export function getBiomeSkyDomeTexture(renderer: THREE.WebGLRenderer, mapId: string): THREE.CanvasTexture {
+  const surfaces = getRealSurfaceTextures(renderer);
+  const preset = getSkyDomePresetForMap(mapId);
+  if (preset === 'storm') return surfaces.stormSkyTex;
+  if (preset === 'daylight') return surfaces.skyDomeDaylightTex;
+  if (preset === 'twilight') return surfaces.skyDomeTwilightTex;
+  return surfaces.skyDomeSunsetTex;
 }
 
 export function getRealSurfaceTextures(renderer: THREE.WebGLRenderer): RealSurfaceTextures {
@@ -1741,11 +2318,17 @@ export function getRealSurfaceTextures(renderer: THREE.WebGLRenderer): RealSurfa
     const leafCard = createBotanicalLeafClusterMaps(maxAniso);
     const soil = createSoilMaps(maxAniso);
     const wetConcrete = createWetConcreteMaps(maxAniso);
+    const weatheredConcrete = createWeatheredConcreteMaps(maxAniso);
+    const naturalRock = createNaturalRockMaps(maxAniso);
+    const waterNor = createWaterNormalMap(maxAniso);
     const corrugated = createCorrugatedMetalMaps(maxAniso);
     const cargo = createCargoContainerMaps(maxAniso);
     const hazardBarrier = createHazardBarrierMaps(maxAniso);
     const shutterDoor = createShutterDoorMaps(maxAniso);
-    const stormSkyTex = createStormSkyDomeTexture(maxAniso);
+    const stormSkyTex = createPhotorealSkyDomeTexture('storm', maxAniso);
+    const skyDomeDaylightTex = createPhotorealSkyDomeTexture('daylight', maxAniso);
+    const skyDomeSunsetTex = createPhotorealSkyDomeTexture('sunset', maxAniso);
+    const skyDomeTwilightTex = createPhotorealSkyDomeTexture('twilight', maxAniso);
 
     const brickDerived = deriveNormalAndRoughnessFromSource(brickBump.image, 512, 1.85, 0.78, 0.18, false, maxAniso);
     const asphaltDerived = deriveNormalAndRoughnessFromSource(asphaltBump.image, 512, 0.85, 0.72, 0.2, false, maxAniso);
@@ -1778,22 +2361,47 @@ export function getRealSurfaceTextures(renderer: THREE.WebGLRenderer): RealSurfa
       brickBump,
       asphaltBump,
       wetAsphaltRough,
-      wetConcreteDiff: wetConcrete.diff,
-      wetConcreteNor: wetConcrete.nor,
+      wetConcreteDiff: phLibrary.concreteWorn?.diff ?? wetConcrete.diff,
+      wetConcreteNor: phLibrary.concreteWorn?.nor ?? wetConcrete.nor,
       wetConcreteRough: wetConcrete.rough,
+      weatheredConcreteDiff: phLibrary.concreteWorn?.diff ?? weatheredConcrete.diff,
+      weatheredConcreteNor: phLibrary.concreteWorn?.nor ?? weatheredConcrete.nor,
+      weatheredConcreteRough: phLibrary.concreteWorn?.rough ?? weatheredConcrete.rough,
+      naturalRockDiff: phLibrary.rockFace?.diff ?? naturalRock.diff,
+      naturalRockNor: phLibrary.rockFace?.nor ?? naturalRock.nor,
+      naturalRockRough: phLibrary.rockFace?.rough ?? naturalRock.rough,
+      metalPlateDiff: phLibrary.metalPlate?.diff ?? corrugated.steelDiff,
+      metalPlateNor: phLibrary.metalPlate?.nor ?? corrugated.nor,
+      metalPlateRough: phLibrary.metalPlate?.rough ?? corrugated.rough,
+      rustMetalDiff: phLibrary.rustMetal?.diff ?? corrugated.redDiff,
+      rustMetalNor: phLibrary.rustMetal?.nor ?? corrugated.nor,
+      rustMetalRough: phLibrary.rustMetal?.rough ?? corrugated.rough,
+      sandDiff: phLibrary.sandGround?.diff ?? null,
+      sandNor: phLibrary.sandGround?.nor ?? null,
+      sandRough: phLibrary.sandGround?.rough ?? null,
+      snowDiff: phLibrary.snowIce?.diff ?? null,
+      snowNor: phLibrary.snowIce?.nor ?? null,
+      snowRough: phLibrary.snowIce?.rough ?? null,
+      gunGripDiff: phLibrary.gunGrip?.diff ?? null,
+      gunGripNor: phLibrary.gunGrip?.nor ?? null,
+      gunGripRough: phLibrary.gunGrip?.rough ?? null,
+      waterNor,
       stormSkyTex,
+      skyDomeDaylightTex,
+      skyDomeSunsetTex,
+      skyDomeTwilightTex,
       corrugatedRedDiff: corrugated.redDiff,
       corrugatedSteelDiff: corrugated.steelDiff,
-      corrugatedNor: corrugated.nor,
-      corrugatedRough: corrugated.rough,
+      corrugatedNor: phLibrary.corrugatedIron?.nor ?? corrugated.nor,
+      corrugatedRough: phLibrary.corrugatedIron?.rough ?? corrugated.rough,
       cargoRedDiff: cargo.redDiff,
       cargoSlateDiff: cargo.slateDiff,
       cargoOliveDiff: cargo.oliveDiff,
-      cargoNor: cargo.nor,
-      cargoRough: cargo.rough,
+      cargoNor: phLibrary.corrugatedIron?.nor ?? cargo.nor,
+      cargoRough: phLibrary.corrugatedIron?.rough ?? cargo.rough,
       hazardBarrierDiff: hazardBarrier.diff,
-      hazardBarrierNor: hazardBarrier.nor,
-      hazardBarrierRough: hazardBarrier.rough,
+      hazardBarrierNor: phLibrary.concreteWorn?.nor ?? hazardBarrier.nor,
+      hazardBarrierRough: phLibrary.concreteWorn?.rough ?? hazardBarrier.rough,
       shutterDoorDiff: shutterDoor.diff,
       shutterDoorNor: shutterDoor.nor,
       clapboardDiff: clap.diff,
@@ -1808,9 +2416,11 @@ export function getRealSurfaceTextures(renderer: THREE.WebGLRenderer): RealSurfa
       concretePlazaBump: plaza.bump,
       sidewalkDiff: sidewalk.diff,
       sidewalkBump: sidewalk.bump,
-      woodPlankDiff: wood.diff,
+      woodPlankDiff: phLibrary.woodPlanks?.diff ?? wood.diff,
+      woodPlankNor: phLibrary.woodPlanks?.nor ?? null,
+      woodPlankRough: phLibrary.woodPlanks?.rough ?? null,
       woodPlankBump: wood.bump,
-      zenStoneDiff: zen.diff,
+      zenStoneDiff: phLibrary.rockFace?.diff ?? zen.diff,
       zenStoneBump: zen.bump,
       foliageLeafDiff: grassTex,
       foliageCardDiff: leafCard.diff,
@@ -1825,6 +2435,7 @@ export function getRealSurfaceTextures(renderer: THREE.WebGLRenderer): RealSurfa
       skyscraperRough: sky.rough,
       windowPaneDiff: panes.dark,
       windowPaneLitDiff: panes.lit,
+      ph: phLibrary,
     };
   }
   return cachedSurfaces;

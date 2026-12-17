@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Globe,
+  Image as ImageIcon,
   MapPin,
   MessageSquare,
   Play,
@@ -10,6 +11,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { ReferenceGalleryModal } from './ReferenceGalleryModal';
 import { MAP_LIST } from '../shared/maps';
 import {
   CharacterId,
@@ -62,6 +64,10 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'servers' | 'maps' | 'chat'>('servers');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showRefsModal, setShowRefsModal] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('refs') === '1';
+  });
   const [newRoomName, setNewRoomName] = useState('Vanguard Custom');
   const [newRoomMap, setNewRoomMap] = useState<MapId>(selectedMapId);
   const [newRoomMode, setNewRoomMode] = useState<GameMode>('ffa');
@@ -194,14 +200,24 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowCreateModal(true)}
-              className="flex items-center gap-1.5 px-2.5 @2xl:px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 text-amber-400" />
-              <span>Host Server</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowRefsModal(true)}
+                className="flex items-center gap-1.5 px-2.5 @2xl:px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-cyan-300 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>3D Refs (28)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(true)}
+                className="flex items-center gap-1.5 px-2.5 @2xl:px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 text-amber-400" />
+                <span>Host Server</span>
+              </button>
+            </div>
           </div>
 
           {errorMsg && (
@@ -544,6 +560,8 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           </div>
         </div>
       )}
+
+      {showRefsModal && <ReferenceGalleryModal onClose={() => setShowRefsModal(false)} />}
     </div>
   );
 };

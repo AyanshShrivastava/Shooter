@@ -503,6 +503,36 @@ export class ArenaGameServer {
     }
   }
 
+  private pickSafeSpawn(
+    map: (typeof ARENA_MAPS)[MapId],
+    occupied: NetPlayerState[],
+    preferredIndex = 0,
+  ) {
+    const spawns = map.spawnPoints;
+    if (occupied.length === 0) {
+      return spawns[((preferredIndex % spawns.length) + spawns.length) % spawns.length];
+    }
+    let best = spawns[preferredIndex % spawns.length];
+    let bestScore = -1;
+    for (let i = 0; i < spawns.length; i++) {
+      const idx = (preferredIndex + i) % spawns.length;
+      const sp = spawns[idx];
+      let minDist = Infinity;
+      for (const p of occupied) {
+        if (!p.alive) continue;
+        const d = Math.hypot(sp.x - p.x, sp.y - p.y, sp.z - p.z);
+        if (d < minDist) minDist = d;
+      }
+      // Small tie-breaker favoring the preferred spawn slot when distances are well clear
+      const score = minDist + (i === 0 ? 0.5 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = sp;
+      }
+    }
+    return best;
+  }
+
   private joinRoom(client: ConnectedClient, roomId: string): void {
     const room = this.rooms.get(roomId);
     if (!room) {
@@ -517,7 +547,7 @@ export class ArenaGameServer {
     this.leaveCurrentRoom(client);
 
     const map = ARENA_MAPS[room.info.mapId];
-    const sp = map.spawnPoints[room.players.size % map.spawnPoints.length];
+    const sp = this.pickSafeSpawn(map, this.collectParticipants(room), room.players.size);
     const playerState: NetPlayerState = {
       id: client.id,
       name: client.name,
@@ -604,7 +634,10 @@ export class ArenaGameServer {
     let idx = 0;
     while (room.bots.size < neededBots) {
       const botId = this.nextId('bot');
-      const sp = map.spawnPoints[(room.players.size + room.bots.size + idx) % map.spawnPoints.length];
+      const occupied = this.collectParticipants(room);
+      // Reserve spawnPoints[0] for incoming human players and spread bots onto distinct opposite spawns
+      const preferredBotIdx = 1 + ((room.bots.size + idx) % Math.max(1, map.spawnPoints.length - 1));
+      const sp = this.pickSafeSpawn(map, occupied, preferredBotIdx);
       idx++;
       const characterId: CharacterId = 'vanguard-soldier';
       const weaponList: WeaponId[] = ['pulse-carbine', 'rail-rifle', 'scatter-gun', 'frag-launcher'];
@@ -678,7 +711,8 @@ export class ArenaGameServer {
 
   private respawnParticipant(room: RoomInternal, target: NetPlayerState): void {
     const map = ARENA_MAPS[room.info.mapId];
-    const sp = map.spawnPoints[Math.floor(Math.random() * map.spawnPoints.length)];
+    const occupied = this.collectParticipants(room).filter((p) => p.id !== target.id && p.alive);
+    const sp = this.pickSafeSpawn(map, occupied, Math.floor(Math.random() * map.spawnPoints.length));
     target.x = sp.x;
     target.y = sp.y;
     target.z = sp.z;

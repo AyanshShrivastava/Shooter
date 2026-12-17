@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ArenaMapSpec, MapBox } from '../shared/maps';
-import { getRealSurfaceTextures, RealSurfaceTextures } from './realMaterials';
+import { assetRegistry } from './assets';
+import { getRealSurfaceTextures, liftPolyHavenTint, RealSurfaceTextures } from './realMaterials';
 
 export interface FacadeBatchAccumulator {
   darkGlass: Array<{ px: number; py: number; pz: number; sx: number; sy: number; sz: number; ry?: number }>;
@@ -552,9 +553,13 @@ export function buildBuildingFacadeAndRoof(
               ? 0xea580c
               : 0x0f766e;
       const awningMat = new THREE.MeshStandardMaterial({
-        color: awningColor,
-        roughness: 0.62,
-        metalness: 0.14,
+        map: surfaces.gunGripDiff,
+        normalMap: surfaces.gunGripNor,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughnessMap: surfaces.gunGripRough,
+        color: liftPolyHavenTint(awningColor, 0.36),
+        roughness: 0.78,
+        metalness: 0.08,
       });
       const awningW = Math.min(b.w * 0.78, 7.6);
       const awningGeo = new RoundedBoxGeometry(awningW, 0.24, 1.35, 1, 0.05);
@@ -642,15 +647,21 @@ export function buildBuildingFacadeAndRoof(
       const frontZ = b.z + doorSide * (b.d * 0.5 + 0.04);
       const doorGeo = new RoundedBoxGeometry(1.26, 2.22, 0.16, 1, 0.04);
       const doorMat = new THREE.MeshStandardMaterial({
-        color: 0x7c2d12,
-        roughness: 0.65,
-        metalness: 0.1,
+        map: surfaces.woodPlankDiff,
+        normalMap: surfaces.woodPlankNor,
+        normalScale: new THREE.Vector2(0.95, 0.95),
+        roughnessMap: surfaces.woodPlankRough,
+        color: liftPolyHavenTint(0x7c2d12, 0.42),
+        roughness: 0.68,
+        metalness: 0.08,
       });
       const door = new THREE.Mesh(doorGeo, doorMat);
       door.position.set(doorX, b.y + 1.24, frontZ);
 
       // Front porch canopy, twin white porch columns, & concrete stoop steps
       const porchMat = new THREE.MeshStandardMaterial({
+        map: surfaces.sidingDiff ?? surfaces.clapboardDiff,
+        normalMap: surfaces.sidingNor,
         color: 0xf1f5f9,
         roughness: 0.62,
       });
@@ -696,9 +707,12 @@ export function buildBuildingFacadeAndRoof(
         const garW = Math.min(3.6, b.w * 0.3);
         const garGeo = new RoundedBoxGeometry(garW, 2.35, 0.16, 1, 0.03);
         const garMat = new THREE.MeshStandardMaterial({
-          color: 0xe2e8f0,
-          roughness: 0.56,
-          metalness: 0.14,
+          map: surfaces.shutterDoorDiff,
+          normalMap: surfaces.shutterDoorNor,
+          normalScale: new THREE.Vector2(0.85, 0.85),
+          color: 0xe6ecf2,
+          roughness: 0.54,
+          metalness: 0.22,
         });
         const gar = new THREE.Mesh(garGeo, garMat);
         gar.position.set(garageX, b.y + 1.26, frontZ);
@@ -1218,42 +1232,54 @@ function createExtrudedCarSilhouette(
 function createVehicleMesh(
   kind: 'sedan' | 'pickup' | 'van' | 'cruiser',
   bodyHex: string,
+  surfaces: RealSurfaceTextures,
   disposables: Array<{ dispose: () => void }>,
 ): THREE.Group {
   const g = new THREE.Group();
 
-  // Real-world automotive weathered satin paint & smoked tinted glazing
+  // Photorealistic automotive clearcoat paint reflecting Poly Haven HDRI + smoked glazing + alloy rims
   const bodyMat = new THREE.MeshPhysicalMaterial({
     color: bodyHex,
-    roughness: 0.44,
-    metalness: 0.14,
-    clearcoat: 0.22,
-    clearcoatRoughness: 0.34,
+    roughness: 0.36,
+    metalness: 0.18,
+    clearcoat: 0.42,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 0.92,
   });
   const glassMat = new THREE.MeshStandardMaterial({
     color: 0x0b121c,
-    roughness: 0.3,
-    metalness: 0.12,
+    roughness: 0.14,
+    metalness: 0.35,
+    envMapIntensity: 0.95,
   });
   const tireMat = new THREE.MeshStandardMaterial({
-    color: 0x15171c,
-    roughness: 0.86,
-    metalness: 0.06,
+    normalMap: surfaces.gunGripNor,
+    normalScale: new THREE.Vector2(0.8, 0.8),
+    roughnessMap: surfaces.gunGripRough,
+    color: 0x181a1f,
+    roughness: 0.88,
+    metalness: 0.05,
   });
   const rimMat = new THREE.MeshStandardMaterial({
-    color: 0x9aa3ad,
-    roughness: 0.34,
-    metalness: 0.82,
+    map: surfaces.metalPlateDiff,
+    normalMap: surfaces.metalPlateNor,
+    roughnessMap: surfaces.metalPlateRough,
+    color: 0xb6c0ca,
+    roughness: 0.28,
+    metalness: 0.86,
+    envMapIntensity: 0.9,
   });
   const rotorMat = new THREE.MeshStandardMaterial({
-    color: 0x64748b,
+    map: surfaces.metalPlateDiff,
+    normalMap: surfaces.metalPlateNor,
+    color: 0x6b7785,
     roughness: 0.38,
-    metalness: 0.72,
+    metalness: 0.76,
   });
   const trimMat = new THREE.MeshStandardMaterial({
     color: 0x1b212a,
-    roughness: 0.62,
-    metalness: 0.22,
+    roughness: 0.58,
+    metalness: 0.28,
   });
   const headlightMat = new THREE.MeshStandardMaterial({
     color: 0xfef9c3,
@@ -1502,9 +1528,19 @@ function createVehicleMesh(
   return g;
 }
 
-function createStreetLampMesh(disposables: Array<{ dispose: () => void }>): THREE.Group {
+function createStreetLampMesh(
+  surfaces: RealSurfaceTextures,
+  disposables: Array<{ dispose: () => void }>,
+): THREE.Group {
   const g = new THREE.Group();
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.42, metalness: 0.72 });
+  const poleMat = new THREE.MeshStandardMaterial({
+    map: surfaces.metalPlateDiff,
+    normalMap: surfaces.metalPlateNor,
+    roughnessMap: surfaces.metalPlateRough,
+    color: liftPolyHavenTint(0x3b4858, 0.35),
+    roughness: 0.42,
+    metalness: 0.72,
+  });
   const bulbMat = new THREE.MeshStandardMaterial({
     color: 0xfef3c7,
     emissive: 0xfde047,
@@ -1535,10 +1571,26 @@ function createStreetLampMesh(disposables: Array<{ dispose: () => void }>): THRE
   return g;
 }
 
-function createTrafficSignalMesh(disposables: Array<{ dispose: () => void }>): THREE.Group {
+function createTrafficSignalMesh(
+  surfaces: RealSurfaceTextures,
+  disposables: Array<{ dispose: () => void }>,
+): THREE.Group {
   const g = new THREE.Group();
-  const metalMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.65 });
-  const yellowMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.4, metalness: 0.35 });
+  const metalMat = new THREE.MeshStandardMaterial({
+    map: surfaces.metalPlateDiff,
+    normalMap: surfaces.metalPlateNor,
+    roughnessMap: surfaces.metalPlateRough,
+    color: liftPolyHavenTint(0x283342, 0.34),
+    roughness: 0.46,
+    metalness: 0.66,
+  });
+  const yellowMat = new THREE.MeshStandardMaterial({
+    map: surfaces.metalPlateDiff,
+    normalMap: surfaces.metalPlateNor,
+    color: liftPolyHavenTint(0xf59e0b, 0.35),
+    roughness: 0.38,
+    metalness: 0.38,
+  });
   const redGlow = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xdc2626, emissiveIntensity: 0.9 });
   const amberGlow = new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xd97706, emissiveIntensity: 0.2 });
   const greenGlow = new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.9 });
@@ -1569,11 +1621,32 @@ function createTrafficSignalMesh(disposables: Array<{ dispose: () => void }>): T
   return g;
 }
 
-function createGasPumpMesh(disposables: Array<{ dispose: () => void }>): THREE.Group {
+function createGasPumpMesh(
+  surfaces: RealSurfaceTextures,
+  disposables: Array<{ dispose: () => void }>,
+): THREE.Group {
   const g = new THREE.Group();
-  const curbMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
-  const redMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42, metalness: 0.35 });
-  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4, metalness: 0.25 });
+  const curbMat = new THREE.MeshStandardMaterial({
+    map: surfaces.concreteDiff ?? surfaces.sidewalkDiff,
+    normalMap: surfaces.concreteNor,
+    roughnessMap: surfaces.concreteRough,
+    color: 0xaab4c0,
+    roughness: 0.86,
+  });
+  const redMat = new THREE.MeshStandardMaterial({
+    map: surfaces.metalPlateDiff,
+    normalMap: surfaces.metalPlateNor,
+    color: liftPolyHavenTint(0xdc2626, 0.38),
+    roughness: 0.38,
+    metalness: 0.38,
+  });
+  const bodyMat = new THREE.MeshStandardMaterial({
+    map: surfaces.metalPlateDiff,
+    normalMap: surfaces.metalPlateNor,
+    color: 0xf4f7fa,
+    roughness: 0.36,
+    metalness: 0.28,
+  });
   const screenMat = new THREE.MeshStandardMaterial({
     color: 0x0ea5e9,
     emissive: 0x0284c7,
@@ -1606,17 +1679,34 @@ function createGasPumpMesh(disposables: Array<{ dispose: () => void }>): THREE.G
   return g;
 }
 
-function createBusShelterMesh(disposables: Array<{ dispose: () => void }>): THREE.Group {
+function createBusShelterMesh(
+  surfaces: RealSurfaceTextures,
+  disposables: Array<{ dispose: () => void }>,
+): THREE.Group {
   const g = new THREE.Group();
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.65 });
+  const frameMat = new THREE.MeshStandardMaterial({
+    map: surfaces.metalPlateDiff,
+    normalMap: surfaces.metalPlateNor,
+    roughnessMap: surfaces.metalPlateRough,
+    color: liftPolyHavenTint(0x283444, 0.34),
+    roughness: 0.42,
+    metalness: 0.68,
+  });
   const glassMat = new THREE.MeshStandardMaterial({
     color: 0x7dd3fc,
     transparent: true,
     opacity: 0.45,
     roughness: 0.1,
-    metalness: 0.3,
+    metalness: 0.35,
+    envMapIntensity: 0.9,
   });
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.75 });
+  const woodMat = new THREE.MeshStandardMaterial({
+    map: surfaces.woodPlankDiff,
+    normalMap: surfaces.woodPlankNor,
+    roughnessMap: surfaces.woodPlankRough,
+    color: liftPolyHavenTint(0x9a5b2c, 0.42),
+    roughness: 0.72,
+  });
   const signMat = new THREE.MeshStandardMaterial({
     color: 0xf59e0b,
     emissive: 0xf59e0b,
@@ -1651,8 +1741,11 @@ function createBusShelterMesh(disposables: Array<{ dispose: () => void }>): THRE
 }
 
 function createHydrantMesh(disposables: Array<{ dispose: () => void }>): THREE.Group {
+  const gltfHydrant = assetRegistry.instantiatePropVariant('hydrant', 0.9, 'fire_hydrant', 0xdf382b, true);
+  if (gltfHydrant) return gltfHydrant;
+
   const g = new THREE.Group();
-  const redMat = new THREE.MeshStandardMaterial({ color: 0x7c2d26, roughness: 0.56, metalness: 0.25 });
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xb92b24, roughness: 0.52, metalness: 0.28 });
   const capMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.45, metalness: 0.55 });
   const bodyGeo = new THREE.CylinderGeometry(0.16, 0.2, 0.75, 8);
   const domeGeo = new THREE.SphereGeometry(0.18, 8, 6);
@@ -1671,11 +1764,25 @@ function createHydrantMesh(disposables: Array<{ dispose: () => void }>): THREE.G
   return g;
 }
 
-function createMailboxMesh(disposables: Array<{ dispose: () => void }>): THREE.Group {
+function createMailboxMesh(
+  surfaces: RealSurfaceTextures,
+  disposables: Array<{ dispose: () => void }>,
+): THREE.Group {
   const g = new THREE.Group();
-  const postMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.75 });
-  const boxMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.4 });
-  const flagMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 });
+  const postMat = new THREE.MeshStandardMaterial({
+    map: surfaces.woodPlankDiff,
+    normalMap: surfaces.woodPlankNor,
+    color: 0x64748b,
+    roughness: 0.78,
+  });
+  const boxMat = new THREE.MeshStandardMaterial({
+    map: surfaces.metalPlateDiff,
+    normalMap: surfaces.metalPlateNor,
+    color: liftPolyHavenTint(0x283546, 0.36),
+    roughness: 0.44,
+    metalness: 0.48,
+  });
+  const flagMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.48 });
 
   const postGeo = new THREE.BoxGeometry(0.12, 1.05, 0.12);
   const boxGeo = new RoundedBoxGeometry(0.28, 0.3, 0.52, 1, 0.05);
@@ -1692,6 +1799,9 @@ function createMailboxMesh(disposables: Array<{ dispose: () => void }>): THREE.G
 }
 
 function createTrashBinMesh(disposables: Array<{ dispose: () => void }>): THREE.Group {
+  const gltfTrash = assetRegistry.instantiatePropVariant('trash_can', 0.96, 'clean_trash', 0x6d7f72, true);
+  if (gltfTrash) return gltfTrash;
+
   const g = new THREE.Group();
   const binMat = new THREE.MeshStandardMaterial({ color: 0x334139, roughness: 0.68, metalness: 0.22 });
   const lidMat = new THREE.MeshStandardMaterial({ color: 0x293038, roughness: 0.55, metalness: 0.4 });
@@ -1713,11 +1823,12 @@ function createFenceMesh(
 ): THREE.Group {
   const g = new THREE.Group();
   const woodMat = new THREE.MeshStandardMaterial({
-    map: surfaces.sidingDiff ?? surfaces.clapboardDiff,
-    normalMap: surfaces.sidingNor,
+    map: surfaces.woodPlankDiff,
+    normalMap: surfaces.woodPlankNor,
     normalScale: new THREE.Vector2(0.85, 0.85),
-    color: 0xf1f5f9,
-    roughness: 0.72,
+    roughnessMap: surfaces.woodPlankRough,
+    color: 0xeaf0f6,
+    roughness: 0.74,
   });
   const meshMat = new THREE.MeshStandardMaterial({
     map: surfaces.wireMeshDiff,
@@ -1869,29 +1980,29 @@ export function buildStreetProps(
     let aoD = 1.4;
 
     if (sp.kind === 'sedan' || sp.kind === 'pickup' || sp.kind === 'van' || sp.kind === 'cruiser') {
-      meshGroup = createVehicleMesh(sp.kind, sp.color ?? '#ef4444', disposables);
+      meshGroup = createVehicleMesh(sp.kind, sp.color ?? '#ef4444', surfaces, disposables);
       aoW = 2.6;
       aoD = 5.1;
     } else if (sp.kind === 'streetlamp') {
-      meshGroup = createStreetLampMesh(disposables);
+      meshGroup = createStreetLampMesh(surfaces, disposables);
       aoW = 0.9;
       aoD = 0.9;
     } else if (sp.kind === 'traffic-light') {
-      meshGroup = createTrafficSignalMesh(disposables);
+      meshGroup = createTrafficSignalMesh(surfaces, disposables);
       aoW = 0.9;
       aoD = 0.9;
     } else if (sp.kind === 'gas-pump') {
-      meshGroup = createGasPumpMesh(disposables);
+      meshGroup = createGasPumpMesh(surfaces, disposables);
       aoW = 2.0;
       aoD = 1.6;
     } else if (sp.kind === 'bus-shelter') {
-      meshGroup = createBusShelterMesh(disposables);
+      meshGroup = createBusShelterMesh(surfaces, disposables);
       aoW = 4.0;
       aoD = 2.0;
     } else if (sp.kind === 'hydrant') {
       meshGroup = createHydrantMesh(disposables);
     } else if (sp.kind === 'mailbox') {
-      meshGroup = createMailboxMesh(disposables);
+      meshGroup = createMailboxMesh(surfaces, disposables);
     } else if (sp.kind === 'trash-bin') {
       meshGroup = createTrashBinMesh(disposables);
     } else if (sp.kind === 'fence') {
@@ -1951,20 +2062,23 @@ export function addCitySkylineBackdrop(
     map: surfaces.skyscraperDiff,
     roughnessMap: surfaces.skyscraperRough,
     color: 0xffffff,
-    roughness: 0.56,
-    metalness: 0.32,
+    emissive: 0x3b485b,
+    emissiveIntensity: 0.28,
+    roughness: 0.5,
+    metalness: 0.28,
+    envMapIntensity: 0.95,
   });
   const crownGeo = new THREE.BoxGeometry(8.2, 1.8, 8.2);
   const crownMat = new THREE.MeshStandardMaterial({
-    color: 0x3b4554,
-    roughness: 0.62,
+    color: 0x4b5563,
+    roughness: 0.58,
     metalness: 0.45,
   });
   const spireGeo = new THREE.CylinderGeometry(0.05, 0.14, 5.2, 6);
 
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
-  const palette = [0x8e99a6, 0x7c8691, 0xa3acb8, 0x96a0ab, 0x858f9c];
+  const palette = [0xb6c0cc, 0xa4b0be, 0xc6cfd9, 0xafb9c6, 0x9ca7b5];
 
   let s = 313;
   const rand = () => {
@@ -2246,15 +2360,39 @@ export function addSuburbanTreesBackdrop(
 export function addDesertHighwayBackdrop(
   map: ArenaMapSpec,
   root: THREE.Group,
+  renderer: THREE.WebGLRenderer,
   disposables: Array<{ dispose: () => void }>,
 ): void {
+  const surfaces = getRealSurfaceTextures(renderer);
   const count = 26;
-  const mesaBaseGeo = new THREE.CylinderGeometry(2.8, 4.8, 6.2, 14);
-  const mesaCapGeo = new THREE.CylinderGeometry(1.9, 2.7, 3.2, 14);
-  const mesaMat = new THREE.MeshStandardMaterial({ color: 0x9c4a26, roughness: 0.92, metalness: 0.02 });
+  const mesaBaseGeo = new THREE.CylinderGeometry(2.8, 4.8, 6.2, 16);
+  const mesaCapGeo = new THREE.CylinderGeometry(1.9, 2.7, 3.2, 16);
+  for (const geo of [mesaBaseGeo, mesaCapGeo]) {
+    const uv = geo.attributes.uv;
+    if (uv) {
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, uv.getX(i) * 3.0, uv.getY(i) * 2.0);
+      }
+      uv.needsUpdate = true;
+    }
+  }
+  const mesaMat = new THREE.MeshStandardMaterial({
+    map: surfaces.naturalRockDiff,
+    normalMap: surfaces.naturalRockNor,
+    normalScale: new THREE.Vector2(1.25, 1.25),
+    roughnessMap: surfaces.naturalRockRough,
+    color: 0xc27044,
+    roughness: 0.92,
+    metalness: 0.02,
+  });
   const cactusTrunkGeo = new THREE.CapsuleGeometry(0.24, 2.8, 6, 10);
   const cactusArmGeo = new THREE.CapsuleGeometry(0.16, 0.85, 4, 8);
-  const cactusMat = new THREE.MeshStandardMaterial({ color: 0x265e2d, roughness: 0.84 });
+  const cactusMat = new THREE.MeshStandardMaterial({
+    color: 0x2d6834,
+    normalMap: surfaces.barkNor,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughness: 0.84,
+  });
 
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
@@ -2311,13 +2449,13 @@ export function addDesertHighwayBackdrop(
     dummy.scale.set(d.sx, d.sy, d.sx * 0.88);
     dummy.updateMatrix();
     mesas.setMatrixAt(idx, dummy.matrix);
-    mesas.setColorAt(idx, tint.setHex(0x9c4a26).offsetHSL(0, 0, d.baseLightness));
+    mesas.setColorAt(idx, tint.setHex(0xc47348).offsetHSL(0, 0, d.baseLightness));
 
     dummy.position.set(mx, 6.9 * d.sy, mz);
     dummy.scale.set(d.sx * 0.92, d.sy * 0.95, d.sx * 0.84);
     dummy.updateMatrix();
     mesaCaps.setMatrixAt(idx, dummy.matrix);
-    mesaCaps.setColorAt(idx, tint.setHex(0xb45c32).offsetHSL(0, 0, d.capLightness));
+    mesaCaps.setColorAt(idx, tint.setHex(0xd48558).offsetHSL(0, 0, d.capLightness));
 
     const cx = Math.cos(d.a + 0.1) * d.cd;
     const cz = Math.sin(d.a + 0.1) * d.cd;
@@ -2383,14 +2521,22 @@ export function addIndustrialFoundryBackdrop(
     metalness: 0.34,
   });
   const darkSteelMat = new THREE.MeshStandardMaterial({
-    color: 0x242a32,
-    roughness: 0.64,
-    metalness: 0.56,
+    map: surfaces.corrugatedSteelDiff,
+    normalMap: surfaces.corrugatedNor,
+    normalScale: new THREE.Vector2(0.8, 0.8),
+    roughnessMap: surfaces.corrugatedRough,
+    color: 0x3b444f,
+    roughness: 0.68,
+    metalness: 0.5,
   });
   const galvMat = new THREE.MeshStandardMaterial({
-    color: 0x76808a,
-    roughness: 0.52,
-    metalness: 0.64,
+    map: surfaces.corrugatedSteelDiff,
+    normalMap: surfaces.corrugatedNor,
+    normalScale: new THREE.Vector2(0.7, 0.7),
+    roughnessMap: surfaces.corrugatedRough,
+    color: 0x5c6672,
+    roughness: 0.62,
+    metalness: 0.54,
   });
   const warmWindowMat = new THREE.MeshStandardMaterial({
     color: 0x3b352c,
@@ -2656,32 +2802,39 @@ export function addIndustrialFoundryBackdrop(
     root.add(cMesh);
   }
 
-  // Distant refinery towers, smokestacks, and crane trusses fading into golden-hour horizon fog
-  const stackGeo = new THREE.CylinderGeometry(0.85, 1.35, 30, 10);
-  const frameTowerGeo = new THREE.BoxGeometry(5.5, 28, 5.5);
+  // Distant refinery towers, smokestacks, and cylindrical storage silos fading into horizon fog
+  const stackGeo = new THREE.CylinderGeometry(0.85, 1.35, 30, 12);
+  const siloGeo = new THREE.CylinderGeometry(3.2, 3.35, 22, 16);
+  const siloUv = siloGeo.attributes.uv;
+  if (siloUv) {
+    for (let i = 0; i < siloUv.count; i++) {
+      siloUv.setXY(i, siloUv.getX(i) * 4.0, siloUv.getY(i) * 3.0);
+    }
+    siloUv.needsUpdate = true;
+  }
   const stackCount = 14;
   const stacks = new THREE.InstancedMesh(stackGeo, darkSteelMat, stackCount);
-  const towers = new THREE.InstancedMesh(frameTowerGeo, galvMat, stackCount);
+  const silos = new THREE.InstancedMesh(siloGeo, galvMat, stackCount);
   const dummy = new THREE.Object3D();
   for (let i = 0; i < stackCount; i++) {
     const ang = (i / stackCount) * Math.PI * 2 + 0.25;
-    const dist = ext + 24 + (i % 3) * 10;
+    const dist = ext + 26 + (i % 3) * 10;
     const px = Math.cos(ang) * dist;
     const pz = Math.sin(ang) * dist;
-    const sy = 0.75 + (i % 4) * 0.26;
+    const sy = 0.75 + (i % 4) * 0.24;
     dummy.position.set(px, 14 * sy - 2, pz);
     dummy.rotation.set(0, ang, 0);
     dummy.scale.set(1, sy, 1);
     dummy.updateMatrix();
     stacks.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(px + Math.sin(ang) * 5.2, 12 * sy - 2, pz - Math.cos(ang) * 5.2);
-    dummy.scale.set(0.9, sy * 0.92, 0.9);
+    dummy.position.set(px + Math.sin(ang) * 5.6, 10 * sy - 2, pz - Math.cos(ang) * 5.6);
+    dummy.scale.set(0.95, sy * 0.9, 0.95);
     dummy.updateMatrix();
-    towers.setMatrixAt(i, dummy.matrix);
+    silos.setMatrixAt(i, dummy.matrix);
   }
   stacks.computeBoundingSphere();
-  towers.computeBoundingSphere();
-  root.add(stacks, towers);
-  disposables.push(stackGeo, frameTowerGeo);
+  silos.computeBoundingSphere();
+  root.add(stacks, silos);
+  disposables.push(stackGeo, siloGeo);
 }

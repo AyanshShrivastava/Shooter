@@ -453,7 +453,7 @@ export function buildTiltedBoulevardAtmosphere(
       lastWeather = weather;
 
       dustPosAttr.needsUpdate = true;
-      dustMat.opacity = 0.64 * weather.dustGlow;
+      dustMat.opacity = 0.34 * weather.dustGlow;
 
       for (let i = 0; i < sim.wispCount; i++) {
         const idx = i * 3;

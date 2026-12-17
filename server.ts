@@ -3,6 +3,11 @@ import http from 'http';
 import path from 'path';
 import { WebSocketServer } from 'ws';
 import { ArenaGameServer } from './src/server/gameServer';
+import {
+  buildReferenceImagesZip,
+  listAvailableReferenceImages,
+  resolveReferenceImage,
+} from './src/server/referenceImages';
 import { GameMode, MapId } from './src/shared/types';
 
 async function startServer() {
@@ -16,6 +21,38 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, onlineCount: gameServer.getOnlineCount() });
+  });
+
+  app.get('/api/reference-images', (_req, res) => {
+    res.json({ images: listAvailableReferenceImages() });
+  });
+
+  app.get('/api/reference-images/all.zip', (_req, res) => {
+    const zipBuffer = buildReferenceImagesZip();
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="vanguard-arena-3d-reference-images.zip"',
+    );
+    res.setHeader('Content-Length', String(zipBuffer.length));
+    res.send(zipBuffer);
+  });
+
+  app.get('/api/reference-images/file/:key', (req, res) => {
+    const resolved = resolveReferenceImage(String(req.params.key || ''));
+    if (!resolved) {
+      res.status(404).json({ error: 'Reference image not found.' });
+      return;
+    }
+    const disposition = req.query.inline === '1' ? 'inline' : 'attachment';
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader(
+      'Content-Disposition',
+      `${disposition}; filename="${resolved.entry.downloadName}"`,
+    );
+    res.sendFile(resolved.absPath);
   });
 
   app.get('/api/servers', (_req, res) => {

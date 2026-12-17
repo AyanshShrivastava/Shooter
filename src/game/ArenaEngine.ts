@@ -354,7 +354,7 @@ export class ArenaEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -372,11 +372,11 @@ export class ArenaEngine {
     this.muzzleLight.position.set(0.22, -0.15, -0.9);
     this.camera.add(this.muzzleLight);
 
-    const flashGeo = new THREE.OctahedronGeometry(0.055, 0);
+    const flashGeo = new THREE.OctahedronGeometry(0.038, 0);
     const flashMat = new THREE.MeshBasicMaterial({
       color: 0xfef08a,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.9,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
@@ -384,13 +384,13 @@ export class ArenaEngine {
     const finMat = new THREE.MeshBasicMaterial({
       color: 0xf97316,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.72,
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
     });
-    const finGeoH = new THREE.PlaneGeometry(0.16, 0.045);
-    const finGeoV = new THREE.PlaneGeometry(0.045, 0.16);
+    const finGeoH = new THREE.PlaneGeometry(0.11, 0.026);
+    const finGeoV = new THREE.PlaneGeometry(0.026, 0.11);
     const finH = new THREE.Mesh(finGeoH, finMat);
     const finV = new THREE.Mesh(finGeoV, finMat);
     this.muzzleFlashMesh.add(finH, finV);
@@ -410,7 +410,7 @@ export class ArenaEngine {
     });
 
     // Pooled sparks / debris
-    const pGeo = new THREE.OctahedronGeometry(0.085, 0);
+    const pGeo = new THREE.SphereGeometry(0.032, 6, 5);
     const pMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     this.particleMesh = new THREE.InstancedMesh(pGeo, pMat, this.MAX_PARTICLES);
     this.particleMesh.frustumCulled = false;
@@ -523,6 +523,7 @@ export class ArenaEngine {
       if (this.localTpRig) this.localTpRig.root.visible = this.perspective === 'third-person';
       this.hudSyncAccum = 0.2;
       this.updateCameraRig(0.016);
+      this.renderFrame();
     }
   }
 
@@ -580,7 +581,17 @@ export class ArenaEngine {
         'frag-launcher': WEAPONS['frag-launcher'].magSize,
       };
       this.reloading = false;
+      this.activeDamageIndicators = [];
+      this.floatingDamagePool = [];
+      this.lastHitTarget = null;
+      this.damageFlash = 0;
+      this.damageAngle = null;
+      this.hitmarkerKind = 'none';
+      this.hudSyncAccum = 0.2;
     }
+
+    this.updateCameraRig(0.016);
+    this.renderFrame();
   }
 
   public applyLocalSpawn(x: number, y: number, z: number, yaw: number): void {
@@ -588,6 +599,13 @@ export class ArenaEngine {
     this.localAlive = true;
     this.localHp = 100;
     this.localRespawnTimer = 0;
+    this.activeDamageIndicators = [];
+    this.floatingDamagePool = [];
+    this.lastHitTarget = null;
+    this.damageFlash = 0;
+    this.damageAngle = null;
+    this.hitmarkerKind = 'none';
+    this.hudSyncAccum = 0.2;
   }
 
   public syncRemotePlayers(players: NetPlayerState[]): void {
@@ -2203,9 +2221,18 @@ export class ArenaEngine {
         continue;
       }
 
-      actor.root.visible = true;
       actor.root.rotation.x = THREE.MathUtils.damp(actor.root.rotation.x, 0, 18, dt);
       actor.root.position.lerp(actor.targetPos, smooth);
+
+      const dxCam = actor.root.position.x - this.camera.position.x;
+      const dzCam = actor.root.position.z - this.camera.position.z;
+      const dyCam = actor.root.position.y + 1.4 - this.camera.position.y;
+      const tooCloseInFp =
+        this.appState === 'playing' &&
+        this.perspective === 'first-person' &&
+        dxCam * dxCam + dzCam * dzCam < 0.72 &&
+        Math.abs(dyCam) < 1.25;
+      actor.root.visible = !tooCloseInFp;
 
       // Shortest angular interpolation for yaw
       let diff = actor.targetYaw - actor.root.rotation.y;
